@@ -3,6 +3,24 @@ import { SCHEMA_VERSION, type InventoryState } from '../types/inventory.ts';
 import { isValidIsoDate, toLocalIsoDate } from './format.ts';
 
 export const STORAGE_KEY = 'lajustok_state_v1';
+export const LEGACY_BACKUP_STORAGE_KEY = 'lajustok_state_v1_legacy_backup';
+
+/**
+ * Mendeteksi snapshot cache `localStorage` lama dari era `supabase/seed.sql` (pra-Pure Demo Mode)
+ * yang memiliki tepat 5 SKU dengan SKU legacy `SAU-ARN-1L` (di `seedData.ts` terbaru adalah `SAU-GUL-1L`).
+ */
+export function isLegacySupabaseSeedState(state: InventoryState): boolean {
+  if (state.products.length !== 5) {
+    return false;
+  }
+  const hasLegacyArn = state.products.some(
+    (p) => p.id === 'prod-syr-001' && p.sku === 'SAU-ARN-1L',
+  );
+  const hasLegacyCream = state.products.some(
+    (p) => p.id === 'prod-dry-002' && p.sku === 'CRM-WHP-1L',
+  );
+  return hasLegacyArn && hasLegacyCream;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -406,6 +424,8 @@ export function validateInventoryState(raw: unknown): raw is InventoryState {
 export interface LoadStateResult {
   readonly state: InventoryState;
   readonly recoveredFromCorruption: boolean;
+  readonly migratedFromLegacySeed?: boolean;
+  readonly loadError?: boolean;
   readonly warning?: string;
 }
 
@@ -456,16 +476,35 @@ export function loadInventoryState(
 
   if (rawText === null) {
     const fresh = createSeedState(referenceDate);
-    saveInventoryState(fresh, storage);
+    const saved = saveInventoryState(fresh, storage);
     return {
       state: fresh,
       recoveredFromCorruption: false,
+      ...(saved.ok ? {} : { warning: saved.error }),
     };
   }
 
   try {
     const parsed: unknown = JSON.parse(rawText);
     if (validateInventoryState(parsed)) {
+      if (isLegacySupabaseSeedState(parsed)) {
+        // Arsipkan snapshot lama tanpa menghapus data pengguna, lalu segarkan ke seed 14 SKU terbaru
+        try {
+          storage.setItem(LEGACY_BACKUP_STORAGE_KEY, rawText);
+        } catch {
+          // Abaikan bila kuota penuh saat mengarsipkan cadangan legacy
+        }
+        const migrated = createSeedState(referenceDate);
+        const saved = saveInventoryState(migrated, storage);
+        return {
+          state: migrated,
+          recoveredFromCorruption: false,
+          migratedFromLegacySeed: true,
+          warning: saved.ok
+            ? 'Cache versi cloud lama (5 SKU) ditemukan dan diarsipkan. Aplikasi kini memuat data demo terbaru (14 SKU).'
+            : `Cache versi cloud lama (5 SKU) ditemukan, namun gagal menyimpan data baru: ${saved.error ?? 'penyimpanan tidak tersedia.'}`,
+        };
+      }
       return {
         state: parsed,
         recoveredFromCorruption: false,
@@ -475,12 +514,21 @@ export function loadInventoryState(
     // Akan dipulihkan di bawah
   }
 
+  // Arsipkan data lokal korup/tidak kompatibel agar tidak terhapus diam-diam
+  try {
+    storage.setItem(LEGACY_BACKUP_STORAGE_KEY, rawText);
+  } catch {
+    // Abaikan bila kuota penuh saat mengarsipkan
+  }
+
   const recovered = createSeedState(referenceDate);
-  saveInventoryState(recovered, storage);
+  const saved = saveInventoryState(recovered, storage);
   return {
     state: recovered,
     recoveredFromCorruption: true,
-    warning: 'Data lokal terdeteksi rusak atau tidak sesuai skema. State telah dipulihkan ke data demo awal.',
+    warning: saved.ok
+      ? 'Data lokal terdeteksi rusak atau tidak sesuai skema. Salinan lama diarsipkan dan state dipulihkan ke data demo awal.'
+      : `Data lokal terdeteksi rusak atau tidak sesuai skema, dan gagal menyimpan pemulihan: ${saved.error ?? 'penyimpanan tidak tersedia.'}`,
   };
 }
 

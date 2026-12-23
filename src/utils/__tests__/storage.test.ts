@@ -7,7 +7,16 @@ import {
   serializeBackupJson,
 } from '../exportUtils.ts';
 import { formatDualUnit, formatRupiah } from '../format.ts';
-import { loadInventoryState, resetDemoState, STORAGE_KEY } from '../storage.ts';
+import {
+  LEGACY_BACKUP_STORAGE_KEY,
+  STORAGE_KEY,
+  isLegacySupabaseSeedState,
+  loadInventoryState,
+  resetDemoState,
+} from '../storage.ts';
+import { computeMetrics, addProduct, checkoutCart } from '../inventoryEngine.ts';
+import { computePeriodKpiSummary } from '../presentation.ts';
+import { buildBiContextSnapshot } from '../biAnalytics.ts';
 
 const REF_DATE = '2026-12-22';
 
@@ -178,5 +187,139 @@ describe('storage & exportUtils — Ketahanan State, Reset Demo, CSV & JSON Back
     const kopi = seed.products.find((p) => p.id === 'prod-kop-001')!;
     expect(formatDualUnit(24, kopi)).toBe('2 Dus · 24 Pcs');
     expect(formatDualUnit(17, kopi)).toBe('1 Dus + 5 Pcs (17 Pcs)');
+  });
+
+  it('Mobile Audit: mendeteksi & mengarsipkan cache legacy supabase/seed.sql (5 SKU, Rp5.536.000, 0 tx) lalu memuat seed 14 SKU konsisten', () => {
+    const legacyState = {
+      schemaVersion: 1,
+      referenceDate: '2026-12-23',
+      suppliers: [
+        { id: 'sup-kopi', code: 'SUP-01', name: 'PT Gayo', contactName: 'A', phone: '081', address: 'BDG', leadTimeDays: 3 },
+        { id: 'sup-dairy', code: 'SUP-02', name: 'CV Laktosa', contactName: 'B', phone: '082', address: 'JKT', leadTimeDays: 2 },
+        { id: 'sup-baking', code: 'SUP-03', name: 'PT Patiseri', contactName: 'C', phone: '083', address: 'SBY', leadTimeDays: 4 },
+      ],
+      products: [
+        { id: 'prod-kop-001', sku: 'KOP-ARB-1K', name: 'Kopi Arabika', category: 'Kopi & Teh', baseUnit: 'Pcs', secondaryUnits: [{ unitName: 'Dus', factorToBase: 12 }], primaryPurchaseUnit: 'Dus', retailPrice: 135000, wholesalePrice: 125000, reorderPoint: 15, targetStock: 48, supplierId: 'sup-kopi', isActive: true },
+        { id: 'prod-kop-002', sku: 'KOP-ROB-1K', name: 'Kopi Robusta', category: 'Kopi & Teh', baseUnit: 'Pcs', secondaryUnits: [{ unitName: 'Dus', factorToBase: 12 }], primaryPurchaseUnit: 'Dus', retailPrice: 92000, wholesalePrice: 85000, reorderPoint: 18, targetStock: 48, supplierId: 'sup-kopi', isActive: true },
+        { id: 'prod-syr-001', sku: 'SAU-ARN-1L', name: 'Gula Aren', category: 'Sirup & Pemanis', baseUnit: 'Botol', secondaryUnits: [{ unitName: 'Dus', factorToBase: 12 }], primaryPurchaseUnit: 'Dus', retailPrice: 36000, wholesalePrice: 33000, reorderPoint: 20, targetStock: 60, supplierId: 'sup-baking', isActive: true },
+        { id: 'prod-dry-001', sku: 'SUS-UHT-1L', name: 'Susu UHT', category: 'Susu & Dairy', baseUnit: 'Pcs', secondaryUnits: [{ unitName: 'Dus', factorToBase: 12 }], primaryPurchaseUnit: 'Dus', retailPrice: 22500, wholesalePrice: 20500, reorderPoint: 36, targetStock: 96, supplierId: 'sup-dairy', isActive: true },
+        { id: 'prod-dry-002', sku: 'CRM-WHP-1L', name: 'Whipping Cream', category: 'Susu & Dairy', baseUnit: 'Pcs', secondaryUnits: [{ unitName: 'Dus', factorToBase: 12 }], primaryPurchaseUnit: 'Dus', retailPrice: 68000, wholesalePrice: 64000, reorderPoint: 12, targetStock: 36, supplierId: 'sup-dairy', isActive: true },
+      ],
+      batches: [
+        { id: 'bat-kop-a01', productId: 'prod-kop-001', batchCode: 'KOP-A01', expiryDate: '2027-01-10', receivedAt: '2026-11-28', unitCost: 92000, initialBaseQty: 24, remainingBaseQty: 8, status: 'ACTIVE' },
+        { id: 'bat-kop-b02', productId: 'prod-kop-001', batchCode: 'KOP-B02', expiryDate: '2027-03-23', receivedAt: '2026-12-13', unitCost: 98000, initialBaseQty: 24, remainingBaseQty: 24, status: 'ACTIVE' },
+        { id: 'bat-crm-a02', productId: 'prod-dry-002', batchCode: 'CRM-A02', expiryDate: '2027-01-01', receivedAt: '2026-12-03', unitCost: 54000, initialBaseQty: 12, remainingBaseQty: 6, status: 'ACTIVE' },
+        { id: 'bat-rob-a01', productId: 'prod-kop-002', batchCode: 'ROB-A01', expiryDate: '2027-02-26', receivedAt: '2026-12-05', unitCost: 64000, initialBaseQty: 36, remainingBaseQty: 18, status: 'ACTIVE' },
+        { id: 'bat-arn-a01', productId: 'prod-syr-001', batchCode: 'ARN-A01', expiryDate: '2027-01-16', receivedAt: '2026-12-07', unitCost: 24000, initialBaseQty: 48, remainingBaseQty: 24, status: 'ACTIVE' },
+        { id: 'bat-uht-a01', productId: 'prod-dry-001', batchCode: 'UHT-A01', expiryDate: '2027-01-04', receivedAt: '2026-12-08', unitCost: 16500, initialBaseQty: 60, remainingBaseQty: 24, status: 'ACTIVE' },
+      ],
+      transactions: [],
+      returns: [],
+      purchaseOrders: [],
+      opnames: [],
+      writeOffs: [],
+      ledger: [
+        { id: 'l1', timestamp: '2026-11-28T01:00:00Z', businessDate: '2026-11-28', type: 'PO_MASUK', productId: 'prod-kop-001', batchId: 'bat-kop-a01', batchCode: 'KOP-A01', qtyDeltaBase: 8, balanceAfterBatchBase: 8, unitCostBase: 92000, referenceId: 'po1', referenceCode: 'PO1', note: 'seed' },
+        { id: 'l2', timestamp: '2026-12-13T01:00:00Z', businessDate: '2026-12-13', type: 'PO_MASUK', productId: 'prod-kop-001', batchId: 'bat-kop-b02', batchCode: 'KOP-B02', qtyDeltaBase: 24, balanceAfterBatchBase: 24, unitCostBase: 98000, referenceId: 'po2', referenceCode: 'PO2', note: 'seed' },
+        { id: 'l3', timestamp: '2026-12-03T01:00:00Z', businessDate: '2026-12-03', type: 'PO_MASUK', productId: 'prod-dry-002', batchId: 'bat-crm-a02', batchCode: 'CRM-A02', qtyDeltaBase: 6, balanceAfterBatchBase: 6, unitCostBase: 54000, referenceId: 'po3', referenceCode: 'PO3', note: 'seed' },
+        { id: 'l4', timestamp: '2026-12-05T01:00:00Z', businessDate: '2026-12-05', type: 'PO_MASUK', productId: 'prod-kop-002', batchId: 'bat-rob-a01', batchCode: 'ROB-A01', qtyDeltaBase: 18, balanceAfterBatchBase: 18, unitCostBase: 64000, referenceId: 'po4', referenceCode: 'PO4', note: 'seed' },
+        { id: 'l5', timestamp: '2026-12-07T01:00:00Z', businessDate: '2026-12-07', type: 'PO_MASUK', productId: 'prod-syr-001', batchId: 'bat-arn-a01', batchCode: 'ARN-A01', qtyDeltaBase: 24, balanceAfterBatchBase: 24, unitCostBase: 24000, referenceId: 'po5', referenceCode: 'PO5', note: 'seed' },
+        { id: 'l6', timestamp: '2026-12-08T01:00:00Z', businessDate: '2026-12-08', type: 'PO_MASUK', productId: 'prod-dry-001', batchId: 'bat-uht-a01', batchCode: 'UHT-A01', qtyDeltaBase: 24, balanceAfterBatchBase: 24, unitCostBase: 16500, referenceId: 'po6', referenceCode: 'PO6', note: 'seed' },
+      ],
+    };
+
+    // Verifikasi angka persis cocok dengan screenshot HP user (5 SKU, Rp5.536.000, 0 transaksi)
+    const legacyMetrics = computeMetrics(legacyState as never, '2026-12-23');
+    expect(legacyMetrics.totalInventoryValue).toBe(5_536_000);
+    expect(isLegacySupabaseSeedState(legacyState as never)).toBe(true);
+
+    const rawLegacy = JSON.stringify(legacyState);
+    window.localStorage.setItem(STORAGE_KEY, rawLegacy);
+
+    const loaded = loadInventoryState('2026-12-23');
+    expect(loaded.migratedFromLegacySeed).toBe(true);
+    expect(loaded.warning).toMatch(/5 SKU/);
+    // Data lama diarsipkan utuh, tidak dihapus diam-diam
+    expect(window.localStorage.getItem(LEGACY_BACKUP_STORAGE_KEY)).toBe(rawLegacy);
+    // State aktif kini konsisten 14 SKU (desktop & mobile)
+    expect(loaded.state.products.length).toBe(14);
+    const kpi30 = computePeriodKpiSummary(loaded.state, 30, '2026-12-23');
+    const historySum = loaded.state.transactions.reduce((s, t) => s + t.totalRevenue, 0);
+    const biSnap = buildBiContextSnapshot(loaded.state, 30, '2026-12-23');
+    expect(kpi30.totalRevenue).toBe(10_062_500);
+    expect(historySum).toBe(kpi30.totalRevenue);
+    expect(biSnap.business.revenue).toBe(kpi30.totalRevenue);
+    expect(computeMetrics(loaded.state, '2026-12-23').totalInventoryValue).toBe(15_864_600);
+
+    // State 14 SKU modern tidak pernah dianggap legacy
+    expect(isLegacySupabaseSeedState(loaded.state)).toBe(false);
+    const secondLoad = loadInventoryState('2026-12-23');
+    expect(secondLoad.migratedFromLegacySeed).toBeUndefined();
+    expect(secondLoad.state.products.length).toBe(14);
+  });
+
+  it('Mobile Demo Data: alur penuh browser baru -> tambah produk -> transaksi -> refresh -> konsistensi KPI -> error kuota', () => {
+    const ref = '2026-12-23';
+    // 1. Browser baru / localStorage kosong: data awal 14 SKU muncul konsisten
+    window.localStorage.clear();
+    const fresh = loadInventoryState(ref);
+    expect(fresh.recoveredFromCorruption).toBe(false);
+    expect(fresh.warning).toBeUndefined();
+    expect(fresh.state.products.length).toBe(14);
+    expect(fresh.state.transactions.length).toBe(8);
+    expect(computeMetrics(fresh.state, ref).totalInventoryValue).toBe(15_864_600);
+    expect(computePeriodKpiSummary(fresh.state, 30, ref).totalRevenue).toBe(10_062_500);
+
+    // 2. Tambah produk & transaksi penjualan -> stok berkurang sesuai FEFO & tersimpan di localStorage
+    const added = addProduct(fresh.state, {
+      sku: 'TST-DEMO-01',
+      name: 'Teh Uji Demo 250 g',
+      category: 'Kopi & Teh',
+      baseUnit: 'Pcs',
+      secondaryUnits: [],
+      primaryPurchaseUnit: 'Pcs',
+      retailPrice: 50_000,
+      wholesalePrice: 45_000,
+      reorderPoint: 5,
+      targetStock: 20,
+      supplierId: 'sup-kopi',
+      isActive: true,
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+
+    const kopiBefore = computeMetrics(added.nextState, ref).byProduct.get('prod-kop-001')!.availableStock;
+    const revBefore = computePeriodKpiSummary(added.nextState, 30, ref).totalRevenue;
+    const sale = checkoutCart(added.nextState, {
+      customerName: 'Uji Mobile',
+      paymentMethod: 'QRIS',
+      lines: [{ lineId: 'l1', productId: 'prod-kop-001', unitName: 'Pcs', qty: 2, priceTier: 'RETAIL' }],
+    });
+    expect(sale.ok).toBe(true);
+    if (!sale.ok) return;
+
+    const saved = window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sale.nextState));
+    expect(saved).toBeUndefined();
+
+    // 3. Refresh: data valid pengguna dipertahankan (TIDAK ditimpa seed awal)
+    const reloaded = loadInventoryState(ref);
+    expect(reloaded.recoveredFromCorruption).toBe(false);
+    expect(reloaded.migratedFromLegacySeed).toBeUndefined();
+    expect(reloaded.state.products.length).toBe(15);
+    expect(reloaded.state.products.some((p) => p.sku === 'TST-DEMO-01')).toBe(true);
+    expect(computeMetrics(reloaded.state, ref).byProduct.get('prod-kop-001')!.availableStock).toBe(kopiBefore - 2);
+    expect(computePeriodKpiSummary(reloaded.state, 30, ref).totalRevenue).toBe(revBefore + 270_000);
+    expect(buildBiContextSnapshot(reloaded.state, 30, ref).business.revenue).toBe(revBefore + 270_000);
+
+    // 4. Mode privat / kuota penuh: error penyimpanan ditampilkan jelas
+    const quotaStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const failedSave = loadInventoryState(ref, quotaStorage);
+    expect(failedSave.warning).toMatch(/Gagal menyimpan data ke localStorage/i);
+    expect(failedSave.warning).toMatch(/QuotaExceededError/i);
   });
 });

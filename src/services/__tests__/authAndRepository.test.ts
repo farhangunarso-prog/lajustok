@@ -262,4 +262,54 @@ describe('Repository RBAC / RLS Role Guards & Dual-Mode Sync', () => {
     const fresh = await repo.resetDemo('2026-12-23', 'pemilik');
     expect(fresh.products.length).toBe(14);
   });
+
+  it('Mobile Audit: SupabaseRepository melaporkan loadError eksplisit bila query transactions/RLS gagal atau client null (tanpa fallback Rp0 diam-diam)', async () => {
+    const mem = createMemoryStorage();
+    const makeMockClient = (failTable?: string) => ({
+      from: (table: string) => ({
+        select: () => ({
+          order: async () =>
+            table === failTable
+              ? { data: null, error: { message: `permission denied for table ${table}` } }
+              : {
+                  data:
+                    table === 'suppliers'
+                      ? [{ id: 'sup-1', code: 'S1', name: 'Sup' }]
+                      : table === 'products'
+                        ? [{ id: 'p-1', sku: 'SKU-1', name: 'Prod', supplier_id: 'sup-1', is_active: true }]
+                        : [],
+                  error: null,
+                },
+        }),
+      }),
+    });
+
+    // 1. Kegagalan SELECT transactions TIDAK boleh dianggap array kosong / Rp0
+    const failedTxRepo = new SupabaseRepository({
+      storage: mem,
+      getClient: async () => makeMockClient('transactions') as never,
+    });
+    const failedTx = await failedTxRepo.loadState('2026-12-23');
+    expect(failedTx.loadError).toBe(true);
+    expect(failedTx.warning).toContain('transactions');
+    expect(failedTx.warning).toContain('permission denied');
+
+    // 2. Client tidak tersedia TIDAK boleh diam-diam fallback ke Local Sandbox tanpa flag error
+    const noClientRepo = new SupabaseRepository({
+      storage: mem,
+      getClient: async () => null,
+    });
+    const noClient = await noClientRepo.loadState('2026-12-23');
+    expect(noClient.loadError).toBe(true);
+    expect(noClient.warning).toContain('tidak tersedia');
+
+    // 3. Array kosong resmi dengan error=null (tidak ada transaksi pada periode / RLS sah) tetap sukses
+    const emptyOkRepo = new SupabaseRepository({
+      storage: mem,
+      getClient: async () => makeMockClient() as never,
+    });
+    const emptyOk = await emptyOkRepo.loadState('2026-12-23');
+    expect(emptyOk.loadError).toBeUndefined();
+    expect(emptyOk.state.transactions).toEqual([]);
+  });
 });
