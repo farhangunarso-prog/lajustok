@@ -1733,7 +1733,7 @@ export async function queryBiCopilot(
     const fetchFn = options.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
     if (fetchFn) {
       const controller = new AbortController();
-      const timeoutMs = options.timeoutMs ?? 12_000;
+      const timeoutMs = options.timeoutMs ?? 5_000;
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const res = await fetchFn(proxyUrl, {
@@ -1750,7 +1750,10 @@ export async function queryBiCopilot(
           throw new Error('Batas permintaan AI tercapai (HTTP 429).');
         }
         if (res.status === 503) {
-          throw new Error('API key / model Gemini belum dikonfigurasi pada server (HTTP 503).');
+          throw new Error('Layanan AI sementara tidak tersedia (HTTP 503).');
+        }
+        if (res.status === 502 || res.status === 504) {
+          throw new Error(`Layanan AI mengalami gangguan sementara (HTTP ${res.status}).`);
         }
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
