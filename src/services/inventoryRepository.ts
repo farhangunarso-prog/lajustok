@@ -235,7 +235,14 @@ export class SupabaseRepository implements InventoryRepository {
   async loadState(referenceDate: string = toLocalIsoDate()): Promise<LoadStateResult> {
     const client = await this.getClientFn();
     if (!client) {
-      return loadInventoryState(referenceDate, this.storage);
+      const fallback = loadInventoryState(referenceDate, this.storage);
+      return {
+        state: fallback.state,
+        recoveredFromCorruption: false,
+        loadError: true,
+        warning:
+          'Klien Supabase tidak tersedia. Data tidak boleh dianggap sebagai hasil cloud kosong (Rp0).',
+      };
     }
 
     const [
@@ -263,14 +270,33 @@ export class SupabaseRepository implements InventoryRepository {
     ]);
 
     // Catatan: Peran terbatas (mis. Gudang pada transactions, Kasir pada purchase_orders)
-    // akan menerima array kosong karena RLS SELECT — itu perilaku keamanan yang benar.
-    const fatalError = supRes.error ?? prodRes.error ?? batRes.error;
-    if (fatalError) {
+    // akan menerima array kosong dengan `error: null` karena RLS SELECT — itu valid.
+    // Kegagalan query aktual (`error !== null`) pada tabel mana pun WAJIB dilaporkan sebagai error,
+    // BUKAN diam-diam dianggap sebagai daftar kosong bernilai Rp0.
+    const tableErrors: string[] = [];
+    const checkErr = (label: string, res: { readonly error?: { readonly message?: string } | null }) => {
+      if (res.error) {
+        tableErrors.push(`${label}: ${res.error.message ?? 'query ditolak/gagal'}`);
+      }
+    };
+    checkErr('suppliers', supRes);
+    checkErr('products', prodRes);
+    checkErr('batches', batRes);
+    checkErr('purchase_orders', poRes);
+    checkErr('transactions', txRes);
+    checkErr('transaction_items', txItemRes);
+    checkErr('returns', retRes);
+    checkErr('opnames', opRes);
+    checkErr('write_offs', woRes);
+    checkErr('stock_ledger', ledRes);
+
+    if (tableErrors.length > 0) {
       const fallback = loadInventoryState(referenceDate, this.storage);
       return {
         state: fallback.state,
         recoveredFromCorruption: false,
-        warning: `Gagal memuat tabel Supabase (${fatalError.message}). Menampilkan cache lokal.`,
+        loadError: true,
+        warning: `Gagal memuat data Supabase (${tableErrors.join('; ')}).`,
       };
     }
 

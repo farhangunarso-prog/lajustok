@@ -49,6 +49,7 @@ interface InventoryApi {
   storageMode: StorageMode;
   isCloudLoading: boolean;
   isCloudSyncing: boolean;
+  cloudLoadError: string | null;
   productById: ReadonlyMap<string, Product>;
   supplierById: ReadonlyMap<string, Supplier>;
   /** Satu-satunya jalur mutasi: menjalankan fungsi atomik inventoryEngine lalu menyinkronkan ke Repository aktif. */
@@ -90,6 +91,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<DemoSessionMetrics>(initial.session);
   const [isCloudLoading, setIsCloudLoading] = useState(false);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const [cloudLoadError, setCloudLoadError] = useState<string | null>(null);
   const stateRef = useRef(state);
   const warnedRef = useRef(false);
 
@@ -104,21 +106,35 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (storageMode !== 'supabase' || !user) {
       setIsCloudLoading(false);
+      setCloudLoadError(null);
       return undefined;
     }
 
     let active = true;
     setIsCloudLoading(true);
+    setCloudLoadError(null);
     void supabaseRepo
       .loadState()
       .then((res) => {
         if (!active) return;
+        if (res.loadError) {
+          // Jangan menimpa state aktif dengan cache lokal kosong/bernilai Rp0 secara diam-diam
+          setCloudLoadError(res.warning ?? 'Gagal memuat data Supabase.');
+          notify('error', res.warning ?? 'Gagal memuat data Supabase.');
+          return;
+        }
         stateRef.current = res.state;
         dispatch({ type: 'SET', state: res.state });
         setSession(loadSessionMetrics(res.state));
         if (res.warning) {
           notify('error', res.warning);
         }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        const msg = `Gagal memuat data Supabase: ${err instanceof Error ? err.message : String(err)}`;
+        setCloudLoadError(msg);
+        notify('error', msg);
       })
       .finally(() => {
         if (active) {
@@ -291,6 +307,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
       storageMode,
       isCloudLoading,
       isCloudSyncing,
+      cloudLoadError,
       productById,
       supplierById,
       run,
@@ -305,6 +322,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
       storageMode,
       isCloudLoading,
       isCloudSyncing,
+      cloudLoadError,
       productById,
       supplierById,
       run,
