@@ -301,4 +301,97 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(fencedJson.provider).toBe('gemini');
     expect(fencedJson.headline).toBe('OK');
   });
+
+  it('Stage 5.37: retry 1x untuk upstream 503 transien, tidak retry 400/429, dan kembalikan 502 + attempts jika gagal berulang', async () => {
+    const env = {
+      GEMINI_API_KEY: 'TEST_SECRET_NEVER_LEAK',
+      GEMINI_MODEL: 'gemini-3.5-flash-lite',
+      AI_ALLOWED_ORIGIN: 'https://lajustok.pages.dev',
+    };
+    const req = () =>
+      makeProxyRequest(
+        { query: 'Omzet?', context: { periodDays: 30 } },
+        { origin: 'https://lajustok.pages.dev' },
+      );
+
+    // Transient 503 -> succeeds on 2nd attempt
+    let callCount = 0;
+    const retryOk = await handleBiCopilotRequest(req(), env, async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Response('unavailable', { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      headline: 'Berhasil setelah retry',
+                      summary: 'Respons Gemini pulih dari 503 transien.',
+                      recommendations: [],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    expect(callCount).toBe(2);
+    expect(retryOk.status).toBe(200);
+    const retryBody = await retryOk.text();
+    expect(retryBody).not.toContain('TEST_SECRET_NEVER_LEAK');
+
+    // Persistent 503 -> stops after 2 attempts with HTTP 502 & upstream status
+    let failCount = 0;
+    const retryFail = await handleBiCopilotRequest(req(), env, async () => {
+      failCount += 1;
+      return new Response('unavailable', { status: 503 });
+    });
+    expect(failCount).toBe(2);
+    expect(retryFail.status).toBe(502);
+    const failJson = (await retryFail.json()) as { error: string; status: number; attempts: number };
+    expect(failJson.error).toBe('UPSTREAM_ERROR');
+    expect(failJson.status).toBe(503);
+    expect(failJson.attempts).toBe(2);
+
+    // Non-retryable 400 -> only 1 attempt
+    let badReqCount = 0;
+    const noRetry400 = await handleBiCopilotRequest(req(), env, async () => {
+      badReqCount += 1;
+      return new Response('bad request', { status: 400 });
+    });
+    expect(badReqCount).toBe(1);
+    expect(noRetry400.status).toBe(502);
+
+    // Non-retryable 429 -> only 1 attempt, preserves HTTP 429
+    let rateCount = 0;
+    const noRetry429 = await handleBiCopilotRequest(req(), env, async () => {
+      rateCount += 1;
+      return new Response('quota exceeded', { status: 429 });
+    });
+    expect(rateCount).toBe(1);
+    expect(noRetry429.status).toBe(429);
+
+    // Malformed model JSON -> 1 attempt only (no retry on schema/parse error)
+    let badJsonCount = 0;
+    const noRetryMalformed = await handleBiCopilotRequest(req(), env, async () => {
+      badJsonCount += 1;
+      return new Response(
+        JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'not-json' }] } }] }),
+        { status: 200 },
+      );
+    });
+    expect(badJsonCount).toBe(1);
+    expect(noRetryMalformed.status).toBe(502);
+    expect(((await noRetryMalformed.json()) as { error: string; attempts: number }).error).toBe(
+      'INVALID_MODEL_RESPONSE',
+    );
+  });
 });

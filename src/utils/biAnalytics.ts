@@ -1,6 +1,6 @@
 import type { InventoryState } from '../types/inventory.ts';
 import { addDaysIso, diffDaysIso } from './format.ts';
-import { computeMetrics, getExpiredBatches } from './inventoryEngine.ts';
+import { computeMetrics, getExpiredBatches, isBatchSellable } from './inventoryEngine.ts';
 import { getFefoPromoSuggestions } from './phase3Helpers.ts';
 import { computePeriodKpiSummary } from './presentation.ts';
 
@@ -97,6 +97,7 @@ export interface BiContextSnapshot {
   readonly inventory: {
     readonly totalActiveSku: number;
     readonly totalAvailableUnits: number;
+    readonly totalInventoryValue: number;
     readonly lowStockItems: readonly BiInventoryItem[];
     readonly overstockItems: readonly BiInventoryItem[];
     readonly totalRestockEstimate: number;
@@ -262,6 +263,13 @@ export function buildBiContextSnapshot(
 
   const totalRestockEstimate = metrics.suggestedOrdersBySupplier.reduce(
     (sum, g) => sum + g.totalEstimatedCost,
+    0,
+  );
+  const totalInventoryValue = state.batches.reduce(
+    (sum, batch) =>
+      isBatchSellable(batch, referenceDate)
+        ? sum + batch.remainingBaseQty * batch.unitCost
+        : sum,
     0,
   );
 
@@ -454,6 +462,7 @@ export function buildBiContextSnapshot(
     inventory: {
       totalActiveSku: activeProducts.length,
       totalAvailableUnits: metrics.totalAvailableUnits,
+      totalInventoryValue,
       lowStockItems,
       overstockItems,
       totalRestockEstimate,

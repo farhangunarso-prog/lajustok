@@ -376,13 +376,13 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
           {/* Strip Konteks Bisnis Real-Time */}
           {liveSnapshot ? (
             <div className="shrink-0 border-b border-border bg-white px-4 py-2.5 sm:px-6">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
                 {permissions.canViewFinancials ? (
                   <div className="min-w-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-secondary">
                       Omzet {periodDays} hr
                     </p>
-                    <p className="truncate text-xs font-extrabold tabular-nums text-ink sm:text-[13px]">
+                    <p className="wrap-break-word text-[13px] font-extrabold tabular-nums text-ink">
                       {formatRupiah(liveSnapshot.business.revenue)}
                     </p>
                   </div>
@@ -391,7 +391,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-secondary">
                       SKU Aktif
                     </p>
-                    <p className="truncate text-xs font-extrabold tabular-nums text-ink sm:text-[13px]">
+                    <p className="wrap-break-word text-[13px] font-extrabold tabular-nums text-ink">
                       {formatInteger(liveSnapshot.inventory.totalActiveSku)} SKU
                     </p>
                   </div>
@@ -401,7 +401,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                     Stok Menipis
                   </p>
                   <p
-                    className={`truncate text-xs font-extrabold tabular-nums sm:text-[13px] ${
+                    className={`wrap-break-word text-[13px] font-extrabold tabular-nums ${
                       liveSnapshot.inventory.lowStockItems.length > 0 ? 'text-danger-ink' : 'text-mint-ink'
                     }`}
                   >
@@ -413,7 +413,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                     Exp ≤ 30 Hari
                   </p>
                   <p
-                    className={`truncate text-xs font-extrabold tabular-nums sm:text-[13px] ${
+                    className={`wrap-break-word text-[13px] font-extrabold tabular-nums ${
                       liveSnapshot.expiry.expiringSoonBatches.length > 0 ? 'text-[#B54708]' : 'text-mint-ink'
                     }`}
                   >
@@ -425,7 +425,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                     Karantina
                   </p>
                   <p
-                    className={`truncate text-xs font-extrabold tabular-nums sm:text-[13px] ${
+                    className={`wrap-break-word text-[13px] font-extrabold tabular-nums ${
                       liveSnapshot.expiry.expiredBatches.length > 0 ? 'text-danger-ink' : 'text-mint-ink'
                     }`}
                   >
@@ -565,16 +565,16 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
 
                           {/* KPI Supporting Strip */}
                           {item.metrics.length > 0 ? (
-                            <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                            <dl className="mt-4 grid grid-cols-2 gap-2.5">
                               {item.metrics.map((m) => (
                                 <div
                                   key={m.label}
-                                  className={`rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2.5 ${metricBorderClass(m.tone)}`}
+                                  className={`min-w-0 rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2.5 ${metricBorderClass(m.tone)}`}
                                 >
-                                  <dt className="truncate text-[10px] font-semibold uppercase tracking-wide text-ink-secondary">
+                                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-ink-secondary">
                                     {m.label}
                                   </dt>
-                                  <dd className="mt-1 truncate text-sm font-extrabold tabular-nums text-ink">
+                                  <dd className="mt-1 wrap-break-word text-sm font-extrabold tabular-nums text-ink">
                                     {m.value}
                                   </dd>
                                 </div>

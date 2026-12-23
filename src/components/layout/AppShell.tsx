@@ -716,9 +716,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Kolom Workspace Utama */}
       <div className="flex min-w-0 flex-col">
         <header className="no-print sticky top-0 z-30 border-b border-border bg-canvas/92 backdrop-blur-md">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:flex-nowrap sm:px-4 lg:gap-4 lg:px-6">
-            {/* Baris 1 Mobile / Kiri Desktop: Hamburger + Judul + Profil Mobile */}
-            <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:w-auto sm:flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 lg:flex-nowrap lg:gap-3 lg:px-6">
+            {/* Baris 1 Mobile/Tablet / Kiri Desktop: Hamburger + Judul + Profil Mobile */}
+            <div className="flex w-full min-w-0 items-center justify-between gap-2 lg:w-auto lg:flex-1">
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <button
                   type="button"
@@ -781,8 +781,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             ) : null}
 
-            {/* Baris 2 Mobile / Kanan Desktop: Clock, Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
-            <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto sm:justify-end sm:gap-2">
+            {/* Baris 2 Mobile/Tablet / Kanan Desktop: Clock, Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
+            <div className="flex w-full shrink-0 items-center justify-between gap-1.5 sm:justify-end sm:gap-2 lg:w-auto">
               <div className="flex items-center gap-1 sm:gap-2">
                 <GlobalClock />
                 {view !== 'kasir' ? (
@@ -892,9 +892,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
               <div className="flex items-center gap-1 sm:gap-2">
                 {view !== 'kasir' && can('kasir') ? (
-                  <Button variant="primary" compact onClick={() => go('kasir')} className="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
+                  <Button
+                    variant="primary"
+                    compact
+                    onClick={() => go('kasir')}
+                    aria-label="Buka Kasir"
+                    className="gap-0 px-2.5 min-[400px]:gap-1.5 sm:gap-2 sm:px-3"
+                  >
                     <ShoppingCart aria-hidden="true" className="size-4" />
-                    <span>
+                    <span className="sr-only min-[400px]:not-sr-only">
                       <span className="hidden sm:inline">Buka </span>Kasir
                     </span>
                   </Button>
