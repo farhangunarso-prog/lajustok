@@ -770,7 +770,6 @@ export function buildStructuredPromptContext(
       expiryDate: b.expiryDate,
       ...(options.canViewCogs ? { atRiskValue: b.atRiskValue } : {}),
     })),
-    topProducts: snapshot.sales.topProductsByRevenue.slice(0, 5).map(mapProduct),
     topProductsByRevenue: snapshot.sales.topProductsByRevenue.slice(0, 5).map(mapProduct),
     topProductsByQty: snapshot.sales.topProductsByQty.slice(0, 5).map(mapProduct),
     ...(options.canViewCogs

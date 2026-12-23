@@ -478,14 +478,113 @@
     color-scheme: light !important;
     background: #ffffff !important;
     color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
   }
 
-  body * {
+  /* Saat mencetak modal nota yang di-portal langsung ke body,
+     sembunyikan seluruh halaman latar dari layout flow agar tidak menghasilkan halaman kosong. */
+  body:has(> dialog[open] .receipt-print-area) > *:not(dialog[open]) {
+    display: none !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) > dialog[open] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) > dialog[open] > div {
+    display: block !important;
+    max-height: none !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-stage {
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-area {
+    position: static !important;
+    visibility: visible !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-area * {
+    visibility: visible !important;
+    color: #000000 !important;
+    background: transparent !important;
+    border-color: #94a3b8 !important;
+    box-shadow: none !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-area[data-paper-size="58mm"] {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    margin: 0 !important;
+    padding: 2mm !important;
+    font-size: 9.5px !important;
+    line-height: 1.35 !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-area[data-paper-size="80mm"] {
+    width: 74mm !important;
+    max-width: 74mm !important;
+    margin: 0 !important;
+    padding: 2.5mm !important;
+    font-size: 10.5px !important;
+    line-height: 1.4 !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area[data-paper-size="A4"]) > dialog[open] {
+    width: 100% !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-area[data-paper-size="A4"] {
+    width: 100% !important;
+    max-width: 186mm !important;
+    margin: 0 auto !important;
+    padding: 8mm !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+  }
+
+  body:has(> dialog[open] .receipt-print-area) .receipt-print-area li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Fallback untuk .print-area non-nota (mis. Draf PO / Ringkasan Eksekutif) */
+  body:not(:has(> dialog[open] .receipt-print-area)) * {
     visibility: hidden;
   }
 
-  .print-area,
-  .print-area * {
+  body:not(:has(> dialog[open] .receipt-print-area)) .print-area,
+  body:not(:has(> dialog[open] .receipt-print-area)) .print-area * {
     visibility: visible;
     color: #000000 !important;
     background: transparent !important;
@@ -507,7 +606,7 @@
     display: none !important;
   }
 
-  .print-area {
+  body:not(:has(> dialog[open] .receipt-print-area)) .print-area {
     position: absolute;
     inset: 0 auto auto 0;
     width: 100%;

@@ -3,12 +3,14 @@ import { createPortal } from 'react-dom';
 import type { KeyboardEvent } from 'react';
 import {
   Box,
+  Check,
   Coffee,
   Cookie,
   FlaskConical,
   Leaf,
   Milk,
   Package,
+  Plus,
   ScanBarcode,
   Search,
   ShoppingCart,
@@ -191,6 +193,13 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
     }
     cartApi.addProduct(product.id, product.baseUnit);
     announce(`${product.name} ditambahkan ke keranjang.`);
+    setJustAddedId(product.id);
+    if (justAddedTimerRef.current) {
+      window.clearTimeout(justAddedTimerRef.current);
+    }
+    justAddedTimerRef.current = window.setTimeout(() => {
+      setJustAddedId(null);
+    }, 650);
   }
 
   function requestCheckout() {
@@ -221,6 +230,18 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
     setConfirmOpen(true);
   }
 
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const justAddedTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (justAddedTimerRef.current) {
+        window.clearTimeout(justAddedTimerRef.current);
+      }
+    },
+    [],
+  );
+
   const availableByProduct = useMemo(() => {
     const map = new Map<string, number>();
     for (const [id, m] of metrics.byProduct.entries()) {
@@ -228,6 +249,15 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
     }
     return map;
   }, [metrics]);
+
+  const cartQtyByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of cart.lines) {
+      const parsedQty = /^\d+$/.test(line.qty) ? Number(line.qty) : 0;
+      map.set(line.productId, (map.get(line.productId) ?? 0) + parsedQty);
+    }
+    return map;
+  }, [cart.lines]);
 
   useEffect(() => {
     const promo = params.cashierPromo;
@@ -520,6 +550,8 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                     const nearestExp = nearestExpiryDaysByProduct.get(product.id);
                     const visual = getSkuIconVisual(product.sku);
                     const Icon = visual.icon;
+                    const inCartQty = cartQtyByProduct.get(product.id) ?? 0;
+                    const isJustAdded = justAddedId === product.id;
 
                     return (
                       <li
@@ -530,13 +562,14 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                         aria-disabled={stock === 0}
                         onClick={() => {
                           setActiveIndex(index);
-                          addToCart(product);
                         }}
-                        className={`enterprise-card enterprise-card-interactive min-h-11 cursor-pointer rounded-2xl p-3.5 ${
+                        className={`enterprise-card min-h-11 cursor-pointer rounded-2xl p-3.5 transition-colors ${
                           selected
                             ? 'border-accent-accessible bg-[#FFFBF8] ring-2 ring-[#F47B35]/25'
-                            : ''
-                        } ${stock === 0 ? 'opacity-55' : ''}`}
+                            : inCartQty > 0
+                              ? 'border-[#C7D2FE] bg-[#FAFAFF]'
+                              : ''
+                        } ${stock === 0 ? 'opacity-60' : ''}`}
                       >
                         <div className="flex items-start gap-3">
                           <div
@@ -567,18 +600,46 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                                 Grosir {formatRupiah(product.wholesalePrice)} / {product.baseUnit}
                               </span>
                             </div>
-                            {nearestExp !== undefined && nearestExp <= 30 || showcase ? (
-                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <div className="mt-2.5 flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                {inCartQty > 0 ? (
+                                  <Badge tone="brand">
+                                    Di keranjang: {inCartQty}
+                                  </Badge>
+                                ) : null}
                                 {nearestExp !== undefined && nearestExp <= 30 ? (
                                   <Badge tone={nearestExp <= 10 ? 'danger' : 'warning'}>
                                     Exp: {nearestExp} hr
                                   </Badge>
                                 ) : null}
                                 {showcase ? (
-                                  <Badge tone="brand">Demo FEFO · 1 Dus</Badge>
+                                  <Badge tone="neutral">Demo FEFO · 1 Dus</Badge>
                                 ) : null}
                               </div>
-                            ) : null}
+                              <button
+                                type="button"
+                                disabled={stock === 0}
+                                aria-label={`Tambah ${product.name} ke keranjang`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setActiveIndex(index);
+                                  addToCart(product);
+                                }}
+                                className={`inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border text-base font-bold transition-[background-color,border-color,color,transform] duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-accessible disabled:cursor-not-allowed disabled:opacity-40 ${
+                                  isJustAdded
+                                    ? 'border-mint-strong bg-mint-strong text-white shadow-sm'
+                                    : inCartQty > 0
+                                      ? 'border-sidebar bg-sidebar text-white shadow-xs hover:bg-[#2B265C]'
+                                      : 'border-accent-accessible bg-accent-accessible text-white shadow-xs hover:bg-accent-hover'
+                                }`}
+                              >
+                                {isJustAdded ? (
+                                  <Check aria-hidden="true" className="size-5" />
+                                ) : (
+                                  <Plus aria-hidden="true" className="size-5" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </li>
@@ -591,7 +652,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
             {isDesktop ? (
               <aside
                 aria-label="Keranjang & pembayaran"
-                className="enterprise-card sticky top-20 max-h-[calc(100dvh-6rem)] w-90 shrink-0 self-start overflow-y-auto rounded-2xl p-4 xl:w-97.5"
+                className="enterprise-card sticky top-20 max-h-[calc(100dvh-6rem)] w-90 shrink-0 self-start overflow-y-auto rounded-2xl p-4 pb-16 xl:w-97.5"
               >
                 {cartPanel}
               </aside>
