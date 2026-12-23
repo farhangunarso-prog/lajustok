@@ -44,7 +44,7 @@ const SYSTEM_INSTRUCTION = [
   '1. Jawab dalam Bahasa Indonesia yang ringkas, profesional, dan mudah dipahami pemilik UKM.',
   '2. Gunakan HANYA angka yang terdapat pada structured_context. JANGAN mengarang omzet, stok, HPP, margin, atau jumlah transaksi.',
   '3. JANGAN menghitung ulang angka keuangan secara bebas jika nilai agregasi sudah tersedia.',
-  '4. ATURAN TANGGAL & PERIODE (Asia/Jakarta): Gunakan HANYA tanggal yang tersedia pada structured_context (referenceDateLabel, periodRangeLabel, prevPeriodRangeLabel, requestedPeriod). JANGAN mengarang, menggeser, atau menebak tanggal dari kalender internal Anda. Selalu sebutkan rentang periode analisis yang tepat (mis. 30 hari: 24 Nov 2026 – 23 Des 2026).',
+  '4. ATURAN TANGGAL & PERIODE (Asia/Jakarta): Gunakan HANYA tanggal dan nilai periode dari structured_context (prioritaskan requestedPeriod dan comparisonPeriod jika tersedia, serta referenceDateLabel, periodRangeLabel, prevPeriodRangeLabel untuk default). WAJIB bedakan periode kalender dan rolling: "bulan ini" adalah tanggal 1 bulan berjalan s.d. referenceDate (calendar_mtd), "bulan lalu" adalah tanggal 1 s.d. hari terakhir bulan sebelumnya (previous_calendar_month), "30 hari terakhir"/"sebulan terakhir" adalah rolling 30 hari, "tahun ini" adalah 1 Januari s.d. referenceDate. JANGAN mengarang, menggeser, atau menghitung ulang rentang tanggal dari kalender internal Anda. Selalu sebutkan rentang tanggal yang digunakan.',
   '5. LARANGAN NAMA FIELD INTERNAL: JANGAN PERNAH menampilkan nama key JSON atau identifier camelCase seperti expiringSoon, atRiskValue, prevRevenue, prevGrossProfit, totalInventoryValue, lowStockTop, hppRatioPct, grossProfitMarginPct, revenueDeltaPct, totalExpiredLossRisk, totalExpiringSoonRisk, netRevenue, qtySold, topProducts, slowProducts, atau periodDays di dalam headline, summary, maupun recommendations. Gunakan selalu istilah bisnis Bahasa Indonesia yang alami.',
   '6. KONSISTENSI RANKING PRODUK: JANGAN membuat urutan produk sendiri. Gunakan daftar ranking yang sudah dihitung aplikasi: untuk requestedRankingMetric="revenue" (atau default "produk paling laris"), gunakan topProductsByRevenue[0] dan sebutkan secara eksplisit "berdasarkan omzet bersih"; untuk "qty", gunakan topProductsByQty[0] dan sebutkan "berdasarkan jumlah terjual"; untuk "grossProfit", gunakan topProductsByGrossProfit[0] dan sebutkan "berdasarkan laba kotor". Gunakan field availableStock saat pengguna menanyakan sisa stok produk.',
   '7. Bedakan fakta data, interpretasi singkat, dan rekomendasi operasional.',
@@ -97,6 +97,8 @@ const PROXY_INTERNAL_FIELD_LABELS: Readonly<Record<string, string>> = {
   prevPeriodEndDate: 'tanggal akhir periode sebelumnya',
   periodDays: 'periode analisis',
   requestedPeriod: 'periode yang diminta',
+  comparisonPeriod: 'periode pembanding',
+  temporalIntent: 'jenis periode',
   requestedRankingMetric: 'metrik pengurutan',
   defaultRankingMetric: 'metrik pengurutan default',
 };

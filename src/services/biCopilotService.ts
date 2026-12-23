@@ -1,7 +1,7 @@
 import type { InventoryState } from '../types/inventory.ts';
 import { buildBiContextSnapshot, type BiContextSnapshot, type BiPeriodDays } from '../utils/biAnalytics.ts';
 import { addDaysIso, formatDateID, formatInteger, formatRupiah } from '../utils/format.ts';
-import { computePeriodKpiSummary, type PeriodKpiSummary } from '../utils/presentation.ts';
+import { computePeriodKpiSummary, computeRangeKpiSummary, type PeriodKpiSummary } from '../utils/presentation.ts';
 
 export type BiEngineMode = 'local-rules' | 'external-proxy';
 export type BiProvider = 'gemini' | 'local-analytics';
@@ -110,31 +110,161 @@ function isInsufficientQuery(q: string): boolean {
   );
 }
 
-interface TemporalOverride {
-  readonly key: 'today' | 'yesterday' | '7d' | '14d' | 'prev30d' | 'ytd';
+export type TemporalIntent =
+  | 'today'
+  | 'yesterday'
+  | 'rolling_7d'
+  | 'rolling_14d'
+  | 'rolling_30d'
+  | 'calendar_mtd'
+  | 'previous_calendar_month'
+  | 'calendar_month'
+  | 'calendar_ytd';
+
+export interface TemporalOverride {
+  readonly key: TemporalIntent;
   readonly label: string;
   readonly summary: PeriodKpiSummary;
   readonly note?: string;
+  readonly comparison?: {
+    readonly key: TemporalIntent;
+    readonly label: string;
+    readonly summary: PeriodKpiSummary;
+  };
+}
+
+const MONTH_NAME_LIST = [
+  '',
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function lastDayOfMonth(year: number, month1Based: number): number {
+  return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+}
+
+export function getCalendarMtdRange(refIso: string): { startDate: string; endDate: string; label: string } {
+  const year = Number(refIso.slice(0, 4));
+  const month = Number(refIso.slice(5, 7));
+  const startDate = `${year}-${pad2(month)}-01`;
+  return {
+    startDate,
+    endDate: refIso,
+    label: `bulan ini (${formatDateID(startDate)} – ${formatDateID(refIso)})`,
+  };
+}
+
+export function getPreviousCalendarMonthRange(
+  refIso: string,
+): { startDate: string; endDate: string; label: string } {
+  const year = Number(refIso.slice(0, 4));
+  const month = Number(refIso.slice(5, 7));
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const startDate = `${prevYear}-${pad2(prevMonth)}-01`;
+  const endDate = `${prevYear}-${pad2(prevMonth)}-${pad2(lastDayOfMonth(prevYear, prevMonth))}`;
+  return {
+    startDate,
+    endDate,
+    label: `bulan lalu (${formatDateID(startDate)} – ${formatDateID(endDate)})`,
+  };
+}
+
+function getNamedCalendarMonthRange(
+  refIso: string,
+  targetMonth: number,
+): { startDate: string; endDate: string; label: string } {
+  const year = Number(refIso.slice(0, 4));
+  const currentMonth = Number(refIso.slice(5, 7));
+  const targetYear = targetMonth > currentMonth ? year - 1 : year;
+  const startDate = `${targetYear}-${pad2(targetMonth)}-01`;
+  const endDate =
+    targetYear === year && targetMonth === currentMonth
+      ? refIso
+      : `${targetYear}-${pad2(targetMonth)}-${pad2(lastDayOfMonth(targetYear, targetMonth))}`;
+  const monthName = MONTH_NAME_LIST[targetMonth] ?? `${targetMonth}`;
+  return {
+    startDate,
+    endDate,
+    label: `${monthName} ${targetYear} (${formatDateID(startDate)} – ${formatDateID(endDate)})`,
+  };
 }
 
 /**
  * Mendeteksi rentang waktu eksplisit pada pertanyaan pengguna (relatif terhadap
- * `state.referenceDate` zona Asia/Jakarta) agar BI Copilot selalu memakai
- * definisi periode yang sama persis dengan Dashboard.
+ * `state.referenceDate` zona Asia/Jakarta) dengan membedakan secara tegas:
+ * - periode kalender (`bulan ini` = MTD, `bulan lalu` = bulan kalender penuh sebelumnya, `tahun ini` = YTD, nama bulan)
+ * - periode bergulir (`30 hari terakhir` / `sebulan terakhir`, `14 hari terakhir`, `7 hari terakhir`).
  */
-function detectTemporalOverride(
+export function detectTemporalOverride(
   rawQuery: string,
   state: InventoryState,
-  defaultPeriodDays: BiPeriodDays,
+  _defaultPeriodDays?: BiPeriodDays,
 ): TemporalOverride | null {
   const q = normalizeQueryText(rawQuery);
   const ref = state.referenceDate;
 
+  const mentionsCurrentMonth = /\bbulan\s+(?:ini|berjalan)\b/.test(q);
+  const mentionsPrevMonth = /\bbulan\s+(?:lalu|kemarin|sebelumnya)\b/.test(q);
+  const isComparison = /\bbandingkan|perbandingan|dibanding|\bvs\b/.test(q);
+
+  if (mentionsCurrentMonth && mentionsPrevMonth && isComparison) {
+    const cur = getCalendarMtdRange(ref);
+    const prev = getPreviousCalendarMonthRange(ref);
+    return {
+      key: 'calendar_mtd',
+      label: cur.label,
+      summary: computeRangeKpiSummary(state, cur.startDate, cur.endDate),
+      comparison: {
+        key: 'previous_calendar_month',
+        label: prev.label,
+        summary: computeRangeKpiSummary(state, prev.startDate, prev.endDate),
+      },
+    };
+  }
+  if (/\b(?:30\s*hari(?:\s+terakhir)?|sebulan\s+terakhir|1\s*bulan\s+terakhir)\b/.test(q)) {
+    const summary = computePeriodKpiSummary(state, 30, ref);
+    return {
+      key: 'rolling_30d',
+      label: `30 hari terakhir (${formatDateID(summary.startDate)} – ${formatDateID(summary.endDate)})`,
+      summary,
+    };
+  }
+  if (/\b(?:14\s*hari(?:\s+terakhir)?|2\s*minggu(?:\s+terakhir)?|dua\s*minggu(?:\s+terakhir)?)\b/.test(q)) {
+    const summary = computePeriodKpiSummary(state, 14, ref);
+    return {
+      key: 'rolling_14d',
+      label: `14 hari terakhir (${formatDateID(summary.startDate)} – ${formatDateID(summary.endDate)})`,
+      summary,
+    };
+  }
+  if (/\b(?:7\s*hari(?:\s+terakhir)?|minggu\s+ini|seminggu(?:\s+terakhir)?|1\s*minggu(?:\s+terakhir)?)\b/.test(q)) {
+    const summary = computePeriodKpiSummary(state, 7, ref);
+    return {
+      key: 'rolling_7d',
+      label: `7 hari terakhir (${formatDateID(summary.startDate)} – ${formatDateID(summary.endDate)})`,
+      summary,
+    };
+  }
   if (/\bhari ini\b/.test(q)) {
     return {
       key: 'today',
       label: `hari ini (${formatDateID(ref)})`,
-      summary: computePeriodKpiSummary(state, 1, ref),
+      summary: computeRangeKpiSummary(state, ref, ref),
     };
   }
   if (/\bkemarin\b/.test(q)) {
@@ -142,72 +272,47 @@ function detectTemporalOverride(
     return {
       key: 'yesterday',
       label: `kemarin (${formatDateID(yesterday)})`,
-      summary: computePeriodKpiSummary(state, 1, yesterday),
+      summary: computeRangeKpiSummary(state, yesterday, yesterday),
     };
   }
-  if (/\b(?:7\s*hari|minggu ini|seminggu)\b/.test(q) && defaultPeriodDays !== 7) {
+  if (mentionsPrevMonth) {
+    const prev = getPreviousCalendarMonthRange(ref);
     return {
-      key: '7d',
-      label: '7 hari terakhir',
-      summary: computePeriodKpiSummary(state, 7, ref),
+      key: 'previous_calendar_month',
+      label: prev.label,
+      summary: computeRangeKpiSummary(state, prev.startDate, prev.endDate),
     };
   }
-  if (/\b(?:14\s*hari|2\s*minggu|dua\s*minggu)\b/.test(q) && defaultPeriodDays !== 14) {
+  if (mentionsCurrentMonth) {
+    const cur = getCalendarMtdRange(ref);
     return {
-      key: '14d',
-      label: '14 hari terakhir',
-      summary: computePeriodKpiSummary(state, 14, ref),
+      key: 'calendar_mtd',
+      label: cur.label,
+      summary: computeRangeKpiSummary(state, cur.startDate, cur.endDate),
     };
   }
-  if (/\bbulan ini\b/.test(q) && defaultPeriodDays !== 30) {
-    return {
-      key: 'prev30d',
-      label: `bulan ini (30 hari terakhir: ${formatDateID(addDaysIso(ref, -29))} – ${formatDateID(ref)})`,
-      summary: computePeriodKpiSummary(state, 30, ref),
-    };
-  }
-  if (/\bbulan lalu\b/.test(q)) {
-    const prevEnd = addDaysIso(ref, -30);
-    return {
-      key: 'prev30d',
-      label: `bulan lalu (${formatDateID(addDaysIso(prevEnd, -29))} – ${formatDateID(prevEnd)})`,
-      summary: computePeriodKpiSummary(state, 30, prevEnd),
-    };
-  }
-  if (/\btahun ini\b/.test(q)) {
+  if (/\btahun\s+(?:ini|berjalan)\b/.test(q)) {
     const yearStart = `${ref.slice(0, 4)}-01-01`;
-    let totalRevenue = 0;
-    let grossProfit = 0;
-    let transactionCount = 0;
-    for (const tx of state.transactions) {
-      if (tx.businessDate >= yearStart && tx.businessDate <= ref) {
-        totalRevenue += tx.totalRevenue;
-        grossProfit += tx.grossProfit;
-        transactionCount += 1;
-      }
-    }
-    for (const ret of state.returns) {
-      if (ret.businessDate >= yearStart && ret.businessDate <= ref) {
-        totalRevenue -= ret.refundAmount;
-        const delta = ret.condition === 'SELLABLE' ? ret.refundAmount - ret.cogsReversed : ret.refundAmount;
-        grossProfit -= delta;
-      }
-    }
-    const marginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
     return {
-      key: 'ytd',
+      key: 'calendar_ytd',
       label: `tahun ini (${formatDateID(yearStart)} – ${formatDateID(ref)})`,
-      summary: {
-        days: 365,
-        startDate: yearStart,
-        endDate: ref,
-        totalRevenue,
-        grossProfit,
-        marginPct,
-        transactionCount,
-      },
+      summary: computeRangeKpiSummary(state, yearStart, ref),
       note: 'Dataset demo saat ini hanya memuat transaksi operasional yang tercatat dalam aplikasi, bukan histori 12 bulan penuh.',
     };
+  }
+  const monthMatch = q.match(
+    /(?:selama|bulan|pada|di)\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b/,
+  );
+  if (monthMatch?.[1]) {
+    const targetMonth = ID_MONTHS[monthMatch[1]];
+    if (targetMonth) {
+      const range = getNamedCalendarMonthRange(ref, targetMonth);
+      return {
+        key: 'calendar_month',
+        label: range.label,
+        summary: computeRangeKpiSummary(state, range.startDate, range.endDate),
+      };
+    }
   }
   return null;
 }
@@ -222,7 +327,7 @@ const INVENTORY_RE =
 const RECOMMENDATIONS_RE =
   /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|masalah utama|fokus utama|area perbaikan|evaluasi operasional/;
 const BUSINESS_RE =
-  /omzet|penjualan|performa|ringkasan|tren|bulan ini|minggu ini|pendapatan|revenue|(?:jumlah|total)\s+transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/;
+  /omzet|penjualan|performa|ringkasan|tren|bulan\s+(?:ini|berjalan|lalu|kemarin|sebelumnya)|sebulan\s+terakhir|30\s*hari|14\s*hari|7\s*hari|minggu ini|tahun\s+(?:ini|berjalan)|selama\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|pendapatan|revenue|(?:jumlah|total)\s+transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/;
 
 interface GreetingMatch {
   readonly isPureGreeting: boolean;
@@ -442,6 +547,8 @@ export const INTERNAL_FIELD_LABELS: Readonly<Record<string, string>> = {
   prevPeriodEndDate: 'tanggal akhir periode sebelumnya',
   periodDays: 'periode analisis',
   requestedPeriod: 'periode yang diminta',
+  comparisonPeriod: 'periode pembanding',
+  temporalIntent: 'jenis periode',
   requestedRankingMetric: 'metrik pengurutan',
   defaultRankingMetric: 'metrik pengurutan default',
 };
@@ -900,6 +1007,12 @@ function buildLocalResponse(
         if (!options.canViewFinancials) {
           restrictedSeen = true;
           sections.push('Ringkasan omzet dibatasi pada peran saat ini.');
+        } else if (temporal) {
+          const ts = temporal.summary;
+          sections.push(
+            `Omzet ${temporal.label}: ${formatRupiah(ts.totalRevenue)} (${formatInteger(ts.transactionCount)} transaksi).`,
+          );
+          addMetricOnce({ label: 'Omzet Periode', value: formatRupiah(ts.totalRevenue), tone: ts.transactionCount > 0 ? 'brand' : 'neutral' });
         } else if (!snapshot.hasTransactionsInPeriod) {
           sections.push(`Belum ada transaksi pada rentang ${snapshot.periodDays} hari (omzet Rp0).`);
           addMetricOnce({ label: `Omzet (${snapshot.periodDays} hr)`, value: 'Rp0', tone: 'neutral' });
@@ -1076,11 +1189,44 @@ function buildLocalResponse(
         `Rentang tanggal: ${formatDateID(ts.startDate)} – ${formatDateID(ts.endDate)} (zona Asia/Jakarta).`,
         ...(temporal.note ? [temporal.note] : []),
       ];
+      if (temporal.comparison) {
+        const cmp = temporal.comparison;
+        const cs = cmp.summary;
+        const deltaRev = ts.totalRevenue - cs.totalRevenue;
+        const deltaPct = cs.totalRevenue > 0 ? ((deltaRev / cs.totalRevenue) * 100) : null;
+        const deltaLabel =
+          deltaPct !== null
+            ? `${deltaRev >= 0 ? '+' : ''}${formatRupiah(deltaRev)} (${deltaRev >= 0 ? '+' : ''}${fmtPct(deltaPct)})`
+            : 'Data periode pembanding Rp0 sehingga persentase tidak dihitung';
+        return finalizeResponse(
+          {
+            ...base,
+            periodLabel: `${temporal.label} vs ${cmp.label}`,
+            headline: `Omzet ${temporal.label}: ${formatRupiah(ts.totalRevenue)} vs ${cmp.label}: ${formatRupiah(cs.totalRevenue)}`,
+            summary: options.canViewCogs
+              ? `Periode ${temporal.label} mencatat ${formatInteger(ts.transactionCount)} transaksi (laba kotor ${formatRupiah(ts.grossProfit)}, margin ${fmtPct(ts.marginPct)}). Pembanding ${cmp.label} mencatat ${formatInteger(cs.transactionCount)} transaksi (laba kotor ${formatRupiah(cs.grossProfit)}, margin ${fmtPct(cs.marginPct)}). Selisih omzet: ${deltaLabel}.`
+              : `Periode ${temporal.label} mencatat ${formatInteger(ts.transactionCount)} transaksi dibandingkan ${formatInteger(cs.transactionCount)} transaksi pada ${cmp.label}. Selisih omzet: ${deltaLabel}.`,
+            metrics: [
+              { label: 'Bulan Ini (MTD)', value: formatRupiah(ts.totalRevenue), tone: 'brand' },
+              { label: 'Bulan Lalu', value: formatRupiah(cs.totalRevenue), tone: 'neutral' },
+              { label: 'Selisih', value: `${deltaRev >= 0 ? '+' : ''}${formatRupiah(deltaRev)}`, tone: deltaRev >= 0 ? 'success' : 'danger' },
+              { label: 'Perubahan', value: fmtSignedPct(deltaPct), tone: deltaPct === null ? 'neutral' : deltaPct >= 0 ? 'success' : 'danger' },
+            ],
+            items: [],
+            notes: [
+              `Bulan ini (MTD): ${formatDateID(ts.startDate)} – ${formatDateID(ts.endDate)} · Bulan lalu: ${formatDateID(cs.startDate)} – ${formatDateID(cs.endDate)} (zona Asia/Jakarta).`,
+            ],
+          },
+          [],
+          greetingPrefix,
+        );
+      }
       if (ts.transactionCount === 0) {
         return finalizeResponse(
           {
             ...base,
             periodLabel: temporal.label,
+            ...(!snapshot.hasAnyTransactions ? { isInsufficientData: true } : {}),
             headline: `Omzet ${temporal.label}: Rp0 (0 transaksi)`,
             summary: `Tidak tercatat transaksi penjualan pada ${temporal.label}. Data aktual terverifikasi bernilai Rp0.`,
             metrics: [
@@ -1508,6 +1654,8 @@ export async function queryBiCopilot(
       ? {
           ...basePromptCtx,
           requestedPeriod: {
+            temporalIntent: temporalOverride.key,
+            timezone: 'Asia/Jakarta',
             label: temporalOverride.label,
             startDate: temporalOverride.summary.startDate,
             endDate: temporalOverride.summary.endDate,
@@ -1521,6 +1669,25 @@ export async function queryBiCopilot(
               : {}),
             ...(temporalOverride.note ? { note: temporalOverride.note } : {}),
           },
+          ...(temporalOverride.comparison
+            ? {
+                comparisonPeriod: {
+                  temporalIntent: temporalOverride.comparison.key,
+                  timezone: 'Asia/Jakarta',
+                  label: temporalOverride.comparison.label,
+                  startDate: temporalOverride.comparison.summary.startDate,
+                  endDate: temporalOverride.comparison.summary.endDate,
+                  revenue: temporalOverride.comparison.summary.totalRevenue,
+                  transactionCount: temporalOverride.comparison.summary.transactionCount,
+                  ...(options.canViewCogs
+                    ? {
+                        grossProfit: temporalOverride.comparison.summary.grossProfit,
+                        marginPct: Number(temporalOverride.comparison.summary.marginPct.toFixed(2)),
+                      }
+                    : {}),
+                },
+              }
+            : {}),
         }
       : basePromptCtx;
   const extraVerifiedNums =
@@ -1533,6 +1700,32 @@ export async function queryBiCopilot(
             : 0,
           ...(options.canViewCogs
             ? [temporalOverride.summary.grossProfit, temporalOverride.summary.marginPct]
+            : []),
+          ...(temporalOverride.comparison
+            ? [
+                temporalOverride.comparison.summary.totalRevenue,
+                temporalOverride.comparison.summary.transactionCount,
+                Math.abs(
+                  temporalOverride.summary.totalRevenue -
+                    temporalOverride.comparison.summary.totalRevenue,
+                ),
+                ...(temporalOverride.comparison.summary.totalRevenue > 0
+                  ? [
+                      Math.abs(
+                        ((temporalOverride.summary.totalRevenue -
+                          temporalOverride.comparison.summary.totalRevenue) /
+                          temporalOverride.comparison.summary.totalRevenue) *
+                          100,
+                      ),
+                    ]
+                  : []),
+                ...(options.canViewCogs
+                  ? [
+                      temporalOverride.comparison.summary.grossProfit,
+                      temporalOverride.comparison.summary.marginPct,
+                    ]
+                  : []),
+              ]
             : []),
         ]
       : [];
@@ -1607,7 +1800,16 @@ export async function queryBiCopilot(
 
         // BUG-01: Validasi tanggal eksplisit terhadap sumber waktu aplikasi (Asia/Jakarta)
         const extraAllowedDates = temporalOverride
-          ? [temporalOverride.summary.startDate, temporalOverride.summary.endDate]
+          ? [
+              temporalOverride.summary.startDate,
+              temporalOverride.summary.endDate,
+              ...(temporalOverride.comparison
+                ? [
+                    temporalOverride.comparison.summary.startDate,
+                    temporalOverride.comparison.summary.endDate,
+                  ]
+                : []),
+            ]
           : [];
         const unverifiedDates = findUnverifiedDates(combinedText, snapshot, extraAllowedDates);
         if (unverifiedDates.length > 0) {

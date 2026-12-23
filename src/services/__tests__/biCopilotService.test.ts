@@ -4,13 +4,16 @@ import type { InventoryState } from '../../types/inventory.ts';
 import { buildBiContextSnapshot } from '../../utils/biAnalytics.ts';
 import { addDaysIso, formatRupiah, toLocalIsoDate } from '../../utils/format.ts';
 import { computeMetrics } from '../../utils/inventoryEngine.ts';
-import { computePeriodKpiSummary } from '../../utils/presentation.ts';
+import { computePeriodKpiSummary, computeRangeKpiSummary } from '../../utils/presentation.ts';
 import {
   buildStructuredPromptContext,
   classifyBiIntent,
   detectRankingMetric,
+  detectTemporalOverride,
   findLeakedInternalFields,
   findUnverifiedDates,
+  getCalendarMtdRange,
+  getPreviousCalendarMonthRange,
   normalizeUserFacingText,
   queryBiCopilot,
 } from '../biCopilotService.ts';
@@ -21,16 +24,23 @@ const KASIR_OPTS = { canViewFinancials: true, canViewCogs: false };
 const GUDANG_OPTS = { canViewFinancials: false, canViewCogs: false };
 
 describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', () => {
-  it('1. menjawab pertanyaan omzet dengan angka 100% cocok dengan computePeriodKpiSummary', async () => {
+  it('1. menjawab pertanyaan omzet dengan angka 100% cocok dengan sumber KPI (bulan ini = calendar MTD, 30 hari = rolling)', async () => {
     const seed = createSeedState(REF_DATE);
-    const expected = computePeriodKpiSummary(seed, 30, REF_DATE);
-    const res = await queryBiCopilot(seed, 'Bagaimana performa penjualan bulan ini?', 30, OWNER_OPTS);
+    const mtdRange = getCalendarMtdRange(REF_DATE);
+    const expectedMtd = computeRangeKpiSummary(seed, mtdRange.startDate, mtdRange.endDate);
+    const expected30 = computePeriodKpiSummary(seed, 30, REF_DATE);
 
-    expect(res.intent).toBe('business');
-    expect(res.engineMode).toBe('local-rules');
-    expect(res.engineLabel).toBe('Local Analytics (Rule-Based)');
-    expect(res.headline).toContain(formatRupiah(expected.totalRevenue));
-    expect(res.summary).toContain(formatRupiah(expected.grossProfit));
+    const resMonth = await queryBiCopilot(seed, 'Bagaimana performa penjualan bulan ini?', 30, OWNER_OPTS);
+    expect(resMonth.intent).toBe('business');
+    expect(resMonth.engineMode).toBe('local-rules');
+    expect(resMonth.engineLabel).toBe('Local Analytics (Rule-Based)');
+    expect(resMonth.headline).toContain(formatRupiah(expectedMtd.totalRevenue));
+    expect(resMonth.summary).toContain(formatRupiah(expectedMtd.grossProfit));
+
+    const res30 = await queryBiCopilot(seed, 'Bagaimana performa penjualan 30 hari terakhir?', 30, OWNER_OPTS);
+    expect(res30.intent).toBe('business');
+    expect(res30.headline).toContain(formatRupiah(expected30.totalRevenue));
+    expect(res30.summary).toContain(formatRupiah(expected30.grossProfit));
   });
 
   it('2. menjawab pertanyaan laba/margin & membatasi akses HPP bagi Kasir/Gudang', async () => {
@@ -413,7 +423,9 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
 
     const greetSalesMonth = await queryBiCopilot(seed, 'Halo, berapa omzet bulan ini?', 30, OWNER_OPTS);
     expect(greetSalesMonth.intent).toBe('business');
-    expect(greetSalesMonth.headline).toContain(formatRupiah(snap.business.revenue));
+    expect(greetSalesMonth.headline).toContain(
+      formatRupiah(computeRangeKpiSummary(seed, '2026-12-01', REF_DATE).totalRevenue),
+    );
     expect(greetSalesMonth.summary.startsWith('Halo!')).toBe(true);
 
     const greetStock = await queryBiCopilot(
@@ -456,8 +468,12 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     const res14 = await queryBiCopilot(seed, 'Berapa omzet 14 hari terakhir?', 30, OWNER_OPTS);
     expect(res14.headline).toContain(formatRupiah(kpi14.totalRevenue));
 
+    const prevNovRange = getPreviousCalendarMonthRange(REF_DATE);
+    const kpiPrevNov = computeRangeKpiSummary(seed, prevNovRange.startDate, prevNovRange.endDate);
     const resPrevMonth = await queryBiCopilot(seed, 'Berapa omzet bulan lalu?', 30, OWNER_OPTS);
-    expect(resPrevMonth.headline).toContain('Rp0');
+    expect(resPrevMonth.headline).toContain(formatRupiah(kpiPrevNov.totalRevenue));
+    expect(resPrevMonth.headline).toContain('01 Nov 2026');
+    expect(resPrevMonth.headline).toContain('30 Nov 2026');
 
     // Laba setelah biaya -> ditolak jujur (data biaya operasional tidak tersedia)
     const resNetProfit = await queryBiCopilot(seed, 'Berapa laba setelah biaya?', 30, OWNER_OPTS);
@@ -536,10 +552,15 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     expect(resYesterday.headline).toContain('22 Des 2026');
     const resWeek = await queryBiCopilot(seed, 'Berapa omzet minggu ini?', 30, OWNER_OPTS);
     expect(resWeek.headline).toContain(formatRupiah(computePeriodKpiSummary(seed, 7, REF_DATE).totalRevenue));
+    const mtdExpected = computeRangeKpiSummary(seed, '2026-12-01', REF_DATE);
+    const novExpected = computeRangeKpiSummary(seed, '2026-11-01', '2026-11-30');
     const resMonthFrom7 = await queryBiCopilot(seed, 'Berapa omzet bulan ini?', 7, OWNER_OPTS);
-    expect(resMonthFrom7.headline).toContain(formatRupiah(computePeriodKpiSummary(seed, 30, REF_DATE).totalRevenue));
+    expect(resMonthFrom7.headline).toContain(formatRupiah(mtdExpected.totalRevenue));
+    expect(resMonthFrom7.headline).toContain('01 Des 2026');
     const resPrevMonth = await queryBiCopilot(seed, 'Berapa omzet bulan lalu?', 30, OWNER_OPTS);
-    expect(resPrevMonth.headline).toContain('25 Okt 2026');
+    expect(resPrevMonth.headline).toContain('01 Nov 2026');
+    expect(resPrevMonth.headline).toContain('30 Nov 2026');
+    expect(resPrevMonth.headline).toContain(formatRupiah(novExpected.totalRevenue));
     const res30 = await queryBiCopilot(seed, 'Ringkasan 30 hari terakhir', 30, OWNER_OPTS);
     expect(res30.headline).toContain(formatRupiah(computePeriodKpiSummary(seed, 30, REF_DATE).totalRevenue));
 
@@ -759,5 +780,147 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     const tiedSnap = buildBiContextSnapshot(tiedState, 30, REF_DATE);
     const expectedFirst = pA.name.localeCompare(pB.name, 'id-ID') <= 0 ? pA.id : pB.id;
     expect(tiedSnap.sales.topProductsByRevenue[0]?.productId).toBe(expectedFirst);
+  });
+
+  it('22. Stage 5 Temporal Semantic Correction: calendar MTD vs previous month vs rolling 7/14/30d, YTD, leap year, rollover, & Gemini context', async () => {
+    const seed = createSeedState(REF_DATE);
+
+    // Stage 4 exact fixture verification (diturunkan langsung dari transaksi seed, bukan hardcode palsu)
+    const rolling30 = computePeriodKpiSummary(seed, 30, REF_DATE);
+    const decMtd = computeRangeKpiSummary(seed, '2026-12-01', REF_DATE);
+    const novFull = computeRangeKpiSummary(seed, '2026-11-01', '2026-11-30');
+    expect(rolling30.totalRevenue).toBe(10_062_500);
+    expect(decMtd.totalRevenue).toBe(7_202_500);
+    expect(novFull.totalRevenue).toBe(2_860_000);
+    expect(rolling30.totalRevenue - decMtd.totalRevenue).toBe(2_860_000);
+
+    // "bulan ini" WAJIB calendar MTD, TIDAK boleh kembali ke rolling 30 hari
+    for (const q of [
+      'bulan ini',
+      'penjualan bulan ini',
+      'transaksi bulan berjalan',
+      'omzet bulan ini',
+      'penjualan selama Desember',
+    ]) {
+      const ov = detectTemporalOverride(q, seed, 30);
+      expect(ov).not.toBeNull();
+      expect(ov!.summary.startDate).toBe('2026-12-01');
+      expect(ov!.summary.endDate).toBe('2026-12-23');
+      expect(ov!.summary.totalRevenue).toBe(decMtd.totalRevenue);
+      expect(ov!.summary.totalRevenue).not.toBe(rolling30.totalRevenue);
+    }
+
+    // "bulan lalu" WAJIB bulan kalender sebelumnya penuh (1–30 Nov 2026)
+    const prevOv = detectTemporalOverride('Berapa penjualan bulan lalu?', seed, 30);
+    expect(prevOv?.key).toBe('previous_calendar_month');
+    expect(prevOv?.summary.startDate).toBe('2026-11-01');
+    expect(prevOv?.summary.endDate).toBe('2026-11-30');
+    expect(prevOv?.summary.totalRevenue).toBe(novFull.totalRevenue);
+
+    // "30 hari terakhir" dan "sebulan terakhir" tetap rolling 30 hari
+    for (const q of ['Berapa penjualan 30 hari terakhir?', 'Berapa omzet sebulan terakhir?']) {
+      const ov30 = detectTemporalOverride(q, seed, 30);
+      expect(ov30?.key).toBe('rolling_30d');
+      expect(ov30?.summary.startDate).toBe('2026-11-24');
+      expect(ov30?.summary.endDate).toBe('2026-12-23');
+      expect(ov30?.summary.totalRevenue).toBe(rolling30.totalRevenue);
+    }
+
+    // Rolling 14 hari & 7 hari tetap rolling
+    const ov14 = detectTemporalOverride('14 hari terakhir', seed, 30);
+    expect(ov14?.key).toBe('rolling_14d');
+    expect(ov14?.summary.startDate).toBe('2026-12-10');
+    expect(ov14?.summary.endDate).toBe('2026-12-23');
+    const ov7 = detectTemporalOverride('7 hari terakhir', seed, 30);
+    expect(ov7?.key).toBe('rolling_7d');
+    expect(ov7?.summary.startDate).toBe('2026-12-17');
+    expect(ov7?.summary.endDate).toBe('2026-12-23');
+
+    // "tahun ini" = calendar YTD
+    const ovYtd = detectTemporalOverride('Berapa penjualan tahun ini?', seed, 30);
+    expect(ovYtd?.key).toBe('calendar_ytd');
+    expect(ovYtd?.summary.startDate).toBe('2026-01-01');
+    expect(ovYtd?.summary.endDate).toBe('2026-12-23');
+
+    // Perbandingan "bulan ini" vs "bulan lalu" mengirim kedua periode secara eksplisit
+    const cmpRes = await queryBiCopilot(seed, 'Bandingkan omzet bulan ini dengan bulan lalu.', 30, OWNER_OPTS);
+    expect(cmpRes.headline).toContain(formatRupiah(decMtd.totalRevenue));
+    expect(cmpRes.headline).toContain(formatRupiah(novFull.totalRevenue));
+    expect(cmpRes.summary).toContain('01 Des 2026');
+    expect(cmpRes.summary).toContain('01 Nov 2026');
+    expect(cmpRes.summary).toContain('30 Nov 2026');
+
+    // Pergantian tahun, Februari tahun kabisat (2024) vs non-kabisat (2026), bulan 30 vs 31 hari, ref tanggal 1
+    expect(getPreviousCalendarMonthRange('2027-01-15')).toMatchObject({
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+    });
+    expect(getPreviousCalendarMonthRange('2024-03-10')).toMatchObject({
+      startDate: '2024-02-01',
+      endDate: '2024-02-29',
+    });
+    expect(getPreviousCalendarMonthRange('2026-03-10')).toMatchObject({
+      startDate: '2026-02-01',
+      endDate: '2026-02-28',
+    });
+    expect(getPreviousCalendarMonthRange('2026-05-10')).toMatchObject({
+      startDate: '2026-04-01',
+      endDate: '2026-04-30',
+    });
+    expect(getPreviousCalendarMonthRange('2026-04-10')).toMatchObject({
+      startDate: '2026-03-01',
+      endDate: '2026-03-31',
+    });
+    expect(getCalendarMtdRange('2026-12-01')).toMatchObject({
+      startDate: '2026-12-01',
+      endDate: '2026-12-01',
+    });
+
+    // Multi-intent memakai calendar MTD saat bertanya "bulan ini"
+    const multiMonth = await queryBiCopilot(seed, 'Omzet bulan ini dan stok menipis?', 30, OWNER_OPTS);
+    expect(multiMonth.summary).toContain(formatRupiah(decMtd.totalRevenue));
+    expect(multiMonth.summary).not.toContain(formatRupiah(rolling30.totalRevenue));
+
+    // Verifikasi payload Gemini menerima requestedPeriod (calendar_mtd) & comparisonPeriod (previous_calendar_month)
+    let capturedContext: Record<string, unknown> = {};
+    const geminiCmp = await queryBiCopilot(seed, 'Bandingkan omzet bulan ini dengan bulan lalu.', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: 'https://fake.local/api/bi-copilot',
+      fetchImpl: async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body)) as { context: Record<string, unknown> };
+        capturedContext = parsed.context;
+        return new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            model: 'gemini-test',
+            headline: 'Perbandingan Bulan Ini vs Bulan Lalu',
+            summary:
+              'Bulan ini (01 Des 2026 – 23 Des 2026) tercatat Rp7.202.500 dibandingkan bulan lalu (01 Nov 2026 – 30 Nov 2026) Rp2.860.000 (selisih +Rp4.342.500).',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+    expect(geminiCmp.provider).toBe('gemini');
+    expect(capturedContext.timezone).toBe('Asia/Jakarta');
+    expect(capturedContext.requestedPeriod).toMatchObject({
+      temporalIntent: 'calendar_mtd',
+      timezone: 'Asia/Jakarta',
+      startDate: '2026-12-01',
+      endDate: '2026-12-23',
+      revenue: 7_202_500,
+    });
+    expect(capturedContext.comparisonPeriod).toMatchObject({
+      temporalIntent: 'previous_calendar_month',
+      timezone: 'Asia/Jakarta',
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      revenue: 2_860_000,
+    });
+
+    // Pastikan Dashboard rolling 30 hari tetap eksplisit & berbeda dari calendar MTD
+    const dashboard30 = computePeriodKpiSummary(seed, 30, REF_DATE);
+    expect(dashboard30.totalRevenue).toBe(10_062_500);
+    expect(dashboard30.totalRevenue).not.toBe(decMtd.totalRevenue);
   });
 });

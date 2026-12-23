@@ -443,6 +443,9 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
 
     expect(res.status).toBe(200);
     expect(capturedSystemText).toContain('Asia/Jakarta');
+    expect(capturedSystemText).toContain('calendar_mtd');
+    expect(capturedSystemText).toContain('previous_calendar_month');
+    expect(capturedSystemText).toContain('comparisonPeriod');
     expect(capturedSystemText).toContain('referenceDateLabel');
     expect(capturedSystemText).toContain('topProductsByRevenue');
     expect(capturedSystemText).toContain('topProductsByQty');
