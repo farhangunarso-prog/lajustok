@@ -16,7 +16,7 @@ interface JudgeGuideDrawerProps {
 }
 
 export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDrawerProps) {
-  const { state, session, productById } = useInventory();
+  const { state, session, storageMode, productById } = useInventory();
   const { navigate } = useNav();
 
   const progress = useMemo(() => evaluateJudgeGuideProgress(state, session), [state, session]);
@@ -149,8 +149,11 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
           ))}
         </ol>
 
-        <p className="rounded-lg bg-white/[0.06] p-3 text-xs text-slate-400">
-          Seluruh data aplikasi dan progres demo disimpan lokal di browser Anda (tanpa login & tanpa server eksternal). Gunakan <strong>Reset Demo</strong> kapan saja untuk kembali ke snapshot awal.
+        <p className="rounded-lg bg-white/[0.06] p-3 text-xs text-slate-300">
+          {storageMode === 'supabase'
+            ? 'Sesi aktif tersinkron ke Supabase PostgreSQL dengan proteksi Row Level Security (RLS) dan RPC FEFO atomik.'
+            : 'Saat ini berjalan pada Mode Sandbox Lokal (tersimpan di browser sebagai fallback otomatis).'}
+          {' '}Gunakan <strong>Reset Demo</strong> di bawah ini atau lewat menu <strong>Pengaturan → Data &amp; Backup</strong> kapan saja untuk kembali ke data awal.
         </p>
       </div>
     </Drawer>

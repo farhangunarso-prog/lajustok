@@ -1,14 +1,16 @@
 # LajuStok — Sistem Inventori & Kasir Multi-Satuan FEFO
 
+[![CI Verification](https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml/badge.svg)](https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml)
+
 > AXIS 2026 | Frontend Development Competition | GALAKSI 2026
 
 **Kategori:** A — Business & Enterprise Digitalization
 
-**Tim:** [Isi Nama Tim]
+**Peserta / Developer:** Farhan Gunarso
 
-**Perguruan Tinggi:** [Isi Nama Perguruan Tinggi]
+**Perguruan Tinggi:** Universitas Teknokrat Indonesia
 
-**Status proyek:** Siap dinilai
+**Status proyek:** Siap dinilai (Produksi Cloud Supabase RLS + Cloudflare Pages)
 
 ---
 
@@ -18,7 +20,7 @@
 
 LajuStok menyelesaikan masalah tersebut dengan arsitektur **Single Source of Truth berbasis batch** (tanpa menyimpan field `stock` terpisah pada produk), alokasi **FEFO (*First Expired, First Out*) *split-batch* otomatis** lengkap dengan perhitungan HPP/COGS per batch dan RPC server `FOR UPDATE`, validasi **anti-overselling akumulatif lintas baris & satuan**, **Autentikasi Multi-User Supabase + Row Level Security (`Pemilik`, `Kasir`, `Staf Gudang`)**, **Kartu Stok (*append-only immutable ledger*)**, serta fitur pencegahan kerugian seperti **Draf PO 1-klik per supplier**, **Estimasi Sisa Hari Stok (`daysOfInventory`)**, **Simulasi Penyelamatan Margin FEFO**, **Stock Opname**, **Mode Barcode Scanner**, **Pratinjau Nota (`58mm`/`80mm`/`A4` + WhatsApp)**, dan **Ekspor CSV / Backup JSON portabel**.
 
-> **Disclaimer Data Demo:** Seluruh data awal (14 SKU bahan kafe & toko kue, 4 supplier beserta kontak/alamat, stok batch, dan riwayat transaksi 30 hari) adalah **data simulasi/demo** yang tersimpan lokal di `localStorage` browser dan dapat dikembalikan ke kondisi awal kapan saja melalui tombol **Reset Demo**.
+> **Disclaimer Data Demo:** Seluruh data awal (14 SKU bahan kafe & toko kue, 4 supplier beserta kontak/alamat, stok batch, dan riwayat transaksi 30 hari) adalah **data simulasi/demo operasional** yang tersinkron ke **Supabase PostgreSQL (11 tabel + Row Level Security)** pada mode produksi Cloud, serta memiliki fallback otomatis ke **Mode Sandbox Lokal (`localStorage` berversi)** dan dapat dikembalikan ke kondisi awal kapan saja melalui tombol **Reset Demo**.
 
 ---
 
@@ -49,15 +51,17 @@ LajuStok menyelesaikan masalah tersebut dengan arsitektur **Single Source of Tru
 - **Autentikasi & Penyimpanan Dual-Mode:**
   - **Mode Produksi Cloud:** `@supabase/supabase-js` (dimuat dinamis), Supabase Auth JWT, PostgreSQL Row Level Security (`supabase/migrations/001_schema_and_rls.sql`), dan Atomic FEFO Checkout RPC (`supabase/migrations/002_fefo_checkout_rpc.sql`).
   - **Mode Sandbox Lokal:** JSON seed deterministik (`src/data/seedData.ts`) + `localStorage` berversi (`lajustok_state_v1`) dengan pemulihan otomatis bila data korup.
-- **Pengujian Terverifikasi:**
-  - **Vitest + jsdom:** **6 berkas unit test, 96/96 kasus uji lulus**.
+- **Arsitektur Mesin Inventori Modular:** Facade [`src/utils/inventoryEngine.ts`](./src/utils/inventoryEngine.ts) (38 baris) mengekspor ulang 8 modul domain terpisah di [`src/utils/engine/`](./src/utils/engine/) (`shared`, `fefoPreview`, `fefoCheckout`, `stockIn`, `returns`, `opnameAndWriteOff`, `analyticsAndPo`, `catalogAndSuppliers`) tanpa *circular dependency*.
+- **Pengujian Terverifikasi (`npm test` → `vitest run`):**
+  - **Vitest + jsdom:** **6 berkas unit test, 96/96 kasus uji aktual lulus** (`56` blok `it(` statis + `5` blok `it.each(` terparameterisasi yang berekspansi menjadi `40` kasus = `96` eksekusi Vitest).
   - **Playwright E2E:** **18/18 kasus uji lulus** (`6` skenario × `3` proyek viewport `1440x900`, `1280x720`, `390x844` + cek `320x568`).
   - **SQL RLS & RPC Verification:** **10 skenario asersi keamanan** di [`supabase/verify_rls.sql`](./supabase/verify_rls.sql).
-- **Dokumentasi Teknis:**
+- **Dokumentasi Teknis & Submission:**
+  - Dokumen Ringkasan Submission (Siap Cetak PDF A4): [docs/SUBMISSION-PDF.html](./docs/SUBMISSION-PDF.html) & [docs/SUBMISSION-SUMMARY.md](./docs/SUBMISSION-SUMMARY.md)
   - Arsitektur, ERD & State Machine: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
   - Laporan Pengujian Eksak (96 Vitest + 18 E2E + 10 RLS): [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md)
   - Keamanan Supabase RLS & Deploy Cloudflare Pages: [docs/SECURITY-SUPABASE-RLS.md](./docs/SECURITY-SUPABASE-RLS.md)
-- **Hosting:** Cloudflare Pages (`npm run build`, output `dist`)
+- **Hosting Produksi:** Cloudflare Pages (`https://lajustok.pages.dev`) + Supabase PostgreSQL & Auth JWT
 
 ---
 
@@ -108,6 +112,9 @@ npm run build
 # 6. Jalankan pengujian E2E Playwright terhadap build produksi (vite preview)
 npx playwright install chromium
 npm run test:e2e
+
+# 7. Atau jalankan seluruh rangkaian verifikasi independen dalam 1 perintah:
+npm run verify
 ```
 
 ---
@@ -122,16 +129,29 @@ npm run test:e2e
 | Navigasi papan ketik & modal guard | Fokus terlihat, `Ctrl+K`/`Enter`/`Ctrl+Enter`/`Esc` berjalan aman | Terverifikasi otomatis di E2E desktop `1440x900` & `1280x720` | Lulus |
 | Tampilan mobile (`390x844` & `320x568`) & cetak | Tidak ada horizontal overflow, bottom sheet aktif, target ≥ 44px, print bersih | Terverifikasi di E2E `mobile-390` + cek `320px` + `@media print` Nota & Draf PO | Lulus |
 
+### Rincian Pengujian Unit (`npm test` — 6 Berkas, 96 Eksekusi Aktual)
+
+| Berkas Tes | Cakupan Domain | Kasus Aktual (`npm test`) | Catatan Ekspansi `it.each` |
+| --- | --- | :---: | --- |
+| `src/utils/__tests__/productCatalog.test.ts` | Validasi SKU duplikat, harga/ROP, faktor konversi, penguncian satuan berriwayat | **26** | `8` `it(` + `2` `it.each(` (18 kasus) |
+| `src/utils/__tests__/exportUtils.test.ts` | UTF-8 BOM, sanitasi CSV formula injection, validasi impor JSON v1 | **24** | `7` `it(` + `2` `it.each(` (17 kasus) |
+| `src/utils/__tests__/inventoryEngine.test.ts` | Split-batch FEFO, anti-overselling, retur, opname, write-off, audit peran, supplier | **20** | `15` `it(` + `1` `it.each(` (5 kasus) |
+| `src/services/__tests__/authAndRepository.test.ts` | Production auth flag, auto-login/logout, Dual-Mode repository, guard RBAC/RLS | **11** | `11` `it(` (tanpa `it.each`) |
+| `src/utils/__tests__/phase3Helpers.test.ts` | Draf PO 1-klik, saran promo FEFO, detektor Uji 60 Detik, integritas ledger | **9** | `9` `it(` (tanpa `it.each`) |
+| `src/utils/__tests__/storage.test.ts` | Persistensi `localStorage` berversi, pemulihan JSON korup, reset demo | **6** | `6` `it(` (tanpa `it.each`) |
+| **Total (`npm test` → `vitest run`)** | **6 berkas pengujian unit & integrasi** | **96** | **`56` `it(` + `5` `it.each(` (40 kasus)** |
+
 ---
 
 ## 8. Tautan Karya
 
-- **Website yang sudah di-deploy:** [https://isi-url-deployment-publik.example.com]
-- **Repository source code:** [https://github.com/isi-username/isi-nama-repo]
-- **Video demo (maksimal 3 menit):** [https://isi-url-video-unlisted-atau-publik.example.com]
-- **Dokumen ringkasan PDF (3 sampai 5 halaman):** [Isi nama file / tautan dokumen PDF]
+- **Website yang sudah di-deploy (Live Demo):** https://lajustok.pages.dev
+- **Repository source code (GitHub):** https://github.com/farhangunarso-prog/lajustok
+- **Bukti CI Verification (GitHub Actions):** https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml
+- **Dokumen ringkasan siap cetak PDF (A4):** [docs/SUBMISSION-PDF.html](./docs/SUBMISSION-PDF.html) & [docs/SUBMISSION-SUMMARY.md](./docs/SUBMISSION-SUMMARY.md)
+- **Video demo (maksimal 3 menit):** Dilampirkan pada formulir pengumpulan resmi panitia AXIS 2026 (seluruh fitur dapat langsung dicoba secara live di https://lajustok.pages.dev tanpa perlu mengetik kredensial).
 
-Pastikan seluruh tautan dapat diakses oleh dewan juri dalam mode Incognito/Private tanpa login selama periode penjurian.
+Seluruh tautan di atas bersifat publik dan dapat dibuka langsung melalui mode Incognito/Private browser tanpa hambatan.
 
 ---
 
@@ -145,14 +165,11 @@ LajuStok menerapkan alur **Zero-Friction Auto-Login Cloud Demo** agar juri dapat
 
 ---
 
-## 10. Tim Pengembang
+## 10. Pengembang
 
-- [Isi Nama Anggota 1 — Peran]
-- [Isi Nama Anggota 2 — Peran]
-- [Isi Nama Anggota 3 — Peran (opsional)]
-- [Isi Nama Anggota 4 — Peran (opsional)]
+- **Farhan Gunarso** — Full-Stack Frontend Engineer, System Architect & UI/UX Designer *(Universitas Teknokrat Indonesia)*
 
-*(Jangan mencantumkan NIM, nomor telepon, atau data identitas pribadi sensitif pada repository publik.)*
+*(Sesuai pedoman keamanan kompetisi, data identitas pribadi sensitif seperti NIM dan nomor telepon tidak dicantumkan pada repository publik.)*
 
 ---
 

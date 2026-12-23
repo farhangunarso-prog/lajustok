@@ -184,9 +184,9 @@ export function CartPanel({
       </h2>
 
       {cart.lines.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-white/15 p-4 text-center text-sm text-slate-400">
-          Keranjang kosong. Cari produk lalu tekan Enter atau klik kartu produk untuk menambahkannya.
-        </p>
+        <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-center text-sm text-slate-300">
+          Belum ada barang di keranjang — pilih produk di sebelah kiri.
+        </div>
       ) : (
         <ul className="flex flex-col gap-3">
           {cart.lines.map((line) => {

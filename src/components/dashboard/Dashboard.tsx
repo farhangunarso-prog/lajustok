@@ -57,41 +57,28 @@ interface KpiProps {
   value: number;
   format: (n: number) => string;
   note: string;
-  delta?: { text: string; tone: 'up' | 'down' | 'flat' } | undefined;
   accentClass: string;
   onClick: () => void;
 }
 
-function KpiCard({ icon: Icon, label, value, format, note, delta, accentClass, onClick }: KpiProps) {
-  const deltaClass =
-    delta?.tone === 'up'
-      ? 'border-emerald-400/35 bg-emerald-500/18 text-emerald-200'
-      : delta?.tone === 'down'
-        ? 'border-rose-400/35 bg-rose-500/18 text-rose-200'
-        : 'border-white/12 bg-white/[0.06] text-slate-200';
-
+function KpiCard({ icon: Icon, label, value, format, note, accentClass, onClick }: KpiProps) {
   return (
     <SpotlightCard interactive className="h-full">
       <button
         type="button"
         onClick={onClick}
-        className="group flex h-full min-h-32 w-full flex-col items-start gap-2 rounded-2xl p-4 text-left"
+        className="group flex h-full min-h-32 w-full flex-col items-start justify-between gap-2.5 rounded-2xl p-5 text-left"
       >
-        <span className="flex w-full items-center justify-between text-xs font-medium uppercase tracking-wide text-slate-300">
-          {label}
-          <span className={`inline-flex size-8 items-center justify-center rounded-xl border ${accentClass}`}>
+        <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold tracking-wide text-slate-200">
+          <span>{label}</span>
+          <span className={`inline-flex size-8 shrink-0 items-center justify-center rounded-xl border ${accentClass}`}>
             <Icon aria-hidden="true" className="size-4" />
           </span>
         </span>
-        <span className="text-2xl font-bold tracking-tight text-white">
+        <span className="text-2xl font-bold tracking-tight tabular-nums text-white">
           <CountUpNumber value={value} format={format} />
         </span>
-        {delta ? (
-          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${deltaClass}`}>
-            {delta.text}
-          </span>
-        ) : null}
-        <span className="mt-auto flex items-center gap-1 text-xs text-slate-300 transition-colors group-hover:text-indigo-200">
+        <span className="flex items-center gap-1 text-xs text-slate-300 transition-colors group-hover:text-indigo-200">
           {note}
           <ArrowRight
             aria-hidden="true"
@@ -116,33 +103,6 @@ export function Dashboard() {
   const [priorityTab, setPriorityTab] = useState<'expiry' | 'restock'>('expiry');
 
   const series = useMemo(() => buildDailyRevenueSeries(state, chartDays), [state, chartDays]);
-  const periodComparison = useMemo(() => {
-    const window28 = buildDailyRevenueSeries(state, 28);
-    const prev14 = window28.slice(0, 14);
-    const curr14 = window28.slice(14);
-    const prevRev = prev14.reduce((s, p) => s + p.revenue, 0);
-    const currRev = curr14.reduce((s, p) => s + p.revenue, 0);
-    const prevProf = prev14.reduce((s, p) => s + p.grossProfit, 0);
-    const currProf = curr14.reduce((s, p) => s + p.grossProfit, 0);
-
-    const makeDelta = (curr: number, prev: number): { text: string; tone: 'up' | 'down' | 'flat' } => {
-      if (prev <= 0) {
-        return curr > 0
-          ? { text: 'Baru aktif 14 hr terakhir', tone: 'up' }
-          : { text: 'Stabil vs 14 hr lalu', tone: 'flat' };
-      }
-      const pct = ((curr - prev) / prev) * 100;
-      const rounded = Math.abs(pct).toFixed(1).replace('.', ',');
-      if (pct > 0.5) return { text: `+${rounded}% vs 14 hr lalu`, tone: 'up' };
-      if (pct < -0.5) return { text: `-${rounded}% vs 14 hr lalu`, tone: 'down' };
-      return { text: 'Stabil vs 14 hr lalu', tone: 'flat' };
-    };
-
-    return {
-      revenue: makeDelta(currRev, prevRev),
-      profit: makeDelta(currProf, prevProf),
-    };
-  }, [state]);
   const periodInsights = useMemo(() => {
     const startDate = addDaysIso(state.referenceDate, -(chartDays - 1));
     const totalRev = series.reduce((sum, p) => sum + p.revenue, 0);
@@ -224,10 +184,17 @@ export function Dashboard() {
     activeProducts > 0
       ? Math.round(((activeProducts - metrics.lowStockProductCount) / activeProducts) * 100)
       : 100;
-  const sellableBatchCount = useMemo(
-    () => state.batches.filter((b) => isBatchSellable(b, state.referenceDate)).length,
-    [state.batches, state.referenceDate],
-  );
+  const { sellableBatchCount, totalStockValue } = useMemo(() => {
+    let count = 0;
+    let value = 0;
+    for (const batch of state.batches) {
+      if (isBatchSellable(batch, state.referenceDate)) {
+        count += 1;
+        value += batch.remainingBaseQty * batch.unitCost;
+      }
+    }
+    return { sellableBatchCount: count, totalStockValue: value };
+  }, [state.batches, state.referenceDate]);
   const recentLedger = useMemo(
     () =>
       state.ledger
@@ -242,48 +209,44 @@ export function Dashboard() {
 
   const priorityTabs = [
     { id: 'expiry', label: `Hampir Kedaluwarsa (${promo.suggestions.length})` },
-    { id: 'restock', label: `Di Bawah ROP (${restockItems.length})` },
+    { id: 'restock', label: `Stok Menipis (${restockItems.length})` },
   ] as const;
 
   return (
     <StaggerContainer key={role} className="flex flex-col gap-5">
-      {/* Strip telemetri & kesehatan stok ringkas */}
+      {/* Ringkasan kesehatan stok ringkas */}
       <StaggerItem>
-        <SpotlightCard className="p-4">
+        <SpotlightCard className="px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="mb-1 flex flex-wrap items-center gap-2">
-                <LivePulseBadge label="FEFO Engine Aktif" tone="emerald" />
-                <Badge tone="brand">
-                  {formatInteger(state.products.length)} SKU · {formatInteger(sellableBatchCount)} Batch Aktif
-                </Badge>
-              </div>
-              <p className="text-sm text-slate-300">
-                Single source of truth berbasis batch dengan perlindungan anti-overselling dan ledger permanen.
-              </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <LivePulseBadge label="FEFO Aktif" tone="emerald" />
+              <span className="text-sm text-slate-300">
+                <strong className="font-semibold text-white">{formatInteger(state.products.length)}</strong> SKU ·{' '}
+                <strong className="font-semibold text-white">{formatInteger(sellableBatchCount)}</strong> batch layak jual
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2.5">
                 <ProgressRing
                   percent={stockHealthPct}
-                  size={46}
+                  size={42}
                   colorClass="stroke-emerald-400"
                   label={`Kesehatan stok ${stockHealthPct}%`}
                 />
                 <div className="text-xs">
-                  <p className="font-semibold text-slate-100">Kesehatan Stok</p>
-                  <p className="text-slate-300">SKU di atas ROP</p>
+                  <p className="font-semibold text-slate-100">Stok Aman</p>
+                  <p className="text-slate-300">Di atas batas minimum</p>
                 </div>
               </div>
               <div className="flex items-center gap-2.5">
                 <ProgressRing
                   percent={safeBatchPct}
-                  size={46}
+                  size={42}
                   colorClass="stroke-cyan-400"
                   label={`Batch aman di atas 30 hari ${safeBatchPct}%`}
                 />
                 <div className="text-xs">
-                  <p className="font-semibold text-slate-100">Batch Aman</p>
+                  <p className="font-semibold text-slate-100">Masa Simpan</p>
                   <p className="text-slate-300">&gt; 30 hari exp</p>
                 </div>
               </div>
@@ -298,16 +261,15 @@ export function Dashboard() {
         </SpotlightCard>
       </StaggerItem>
 
-      {/* 4-column Bento Grid KPI adaptif sesuai RBAC */}
+      {/* 4-column Bento Grid KPI 3 lapis bersih */}
       <StaggerItem>
-        <section aria-label="Indikator utama" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <section aria-label="Indikator utama" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {permissions.canViewFinancials ? (
             <KpiCard
               icon={Wallet}
-              label="Omzet Bersih"
+              label="Omzet"
               value={metrics.totalRevenue}
               format={formatRupiah}
-              delta={periodComparison.revenue}
               note="Lihat riwayat transaksi"
               accentClass="border-indigo-400/25 bg-indigo-500/15 text-indigo-300"
               onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}
@@ -318,7 +280,7 @@ export function Dashboard() {
               label="Kesehatan Stok"
               value={stockHealthPct}
               format={(n) => `${formatInteger(n)}%`}
-              note="SKU aktif di atas ROP"
+              note="SKU aktif di atas batas minimum"
               accentClass="border-emerald-400/25 bg-emerald-500/15 text-emerald-300"
               onClick={() => navigate('katalog')}
             />
@@ -327,29 +289,28 @@ export function Dashboard() {
           {permissions.canViewCogs ? (
             <KpiCard
               icon={TrendingUp}
-              label="Laba Kotor (HPP Batch)"
+              label="Laba Kotor"
               value={metrics.grossProfit}
               format={formatRupiah}
-              delta={periodComparison.profit}
               note="Rincian per transaksi"
               accentClass="border-emerald-400/25 bg-emerald-500/15 text-emerald-300"
               onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}
             />
           ) : permissions.canViewFinancials ? (
-            <SpotlightCard className="flex h-full min-h-32 flex-col items-start justify-between rounded-2xl p-4">
-              <span className="flex w-full items-center justify-between text-xs font-medium uppercase tracking-wide text-slate-400">
-                Laba Kotor (HPP Batch)
-                <span className="inline-flex size-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400">
+            <SpotlightCard className="flex h-full min-h-32 flex-col items-start justify-between gap-2.5 rounded-2xl p-5">
+              <span className="flex w-full items-center justify-between text-xs font-semibold tracking-wide text-slate-200">
+                Laba Kotor
+                <span className="inline-flex size-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300">
                   <Lock aria-hidden="true" className="size-4" />
                 </span>
               </span>
-              <span className="text-sm font-semibold text-slate-300">Terkunci · Khusus Pemilik</span>
-              <span className="text-xs text-slate-400">Data HPP & margin disembunyikan di Mode Kasir</span>
+              <span className="text-sm font-semibold text-slate-200">Terkunci · Khusus Pemilik</span>
+              <span className="text-xs text-slate-300">Data margin disembunyikan di Mode Kasir</span>
             </SpotlightCard>
           ) : (
             <KpiCard
               icon={PackageCheck}
-              label="Batch Aman (> 30 Hari)"
+              label="Batch Aman"
               value={safeBatchPct}
               format={(n) => `${formatInteger(n)}%`}
               note={`${formatInteger(sellableBatchCount)} batch layak jual`}
@@ -360,19 +321,19 @@ export function Dashboard() {
 
           <KpiCard
             icon={PackageCheck}
-            label="SKU Perlu Restock"
+            label="Stok Menipis"
             value={metrics.lowStockProductCount}
             format={(n) => `${formatInteger(n)} SKU`}
-            note="Lihat di katalog"
+            note="Lihat daftar perlu restock"
             accentClass="border-cyan-400/25 bg-cyan-500/15 text-cyan-300"
             onClick={() => navigate('katalog', { catalogFilter: 'restock' })}
           />
           <KpiCard
             icon={CalendarClock}
-            label="Risiko ≤ 30 Hari"
-            value={metrics.atRiskValue}
+            label="Nilai Stok"
+            value={totalStockValue}
             format={formatRupiah}
-            note={`${formatInteger(metrics.expiringSoonBatchCount)} batch hampir kedaluwarsa`}
+            note={`Risiko ≤ 30 hr: ${formatRupiah(metrics.atRiskValue)}`}
             accentClass="border-amber-400/25 bg-amber-500/15 text-amber-300"
             onClick={() => navigate('katalog', { catalogFilter: 'hampir-exp' })}
           />
@@ -513,9 +474,9 @@ export function Dashboard() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-white">Prioritas Tindakan Hari Ini</h2>
               {permissions.allowedViews.includes('stok-masuk') ? (
-                <Button variant="primary" compact onClick={() => setDraftPoOpen(true)}>
-                  <FileSpreadsheet aria-hidden="true" className="size-4" />
-                  Buat Draf PO (1-klik)
+                <Button compact onClick={() => setDraftPoOpen(true)}>
+                  <FileSpreadsheet aria-hidden="true" className="size-4 text-indigo-300" />
+                  Buat Draf PO
                 </Button>
               ) : null}
             </div>
@@ -553,17 +514,17 @@ export function Dashboard() {
                           <Badge tone={item.tone}>{item.daysLeft} hari lagi</Badge>
                         </div>
                         {permissions.allowedViews.includes('kasir') ? (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button compact onClick={() => setRescueTarget(item)}>
-                              <SlidersHorizontal aria-hidden="true" className="size-3.5 text-cyan-300" />
-                              Simulasi Promo
-                            </Button>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
                             <Button
                               compact
                               onClick={() => navigate('kasir', { cashierTab: 'jual', cashierQuery: item.product.sku })}
                             >
-                              <ShoppingCart aria-hidden="true" className="size-3.5" />
+                              <ShoppingCart aria-hidden="true" className="size-3.5 text-indigo-300" />
                               Jual di Kasir
+                            </Button>
+                            <Button variant="ghost" compact onClick={() => setRescueTarget(item)}>
+                              <SlidersHorizontal aria-hidden="true" className="size-3.5 text-cyan-300" />
+                              Simulasi Promo
                             </Button>
                           </div>
                         ) : null}

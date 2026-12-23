@@ -57,7 +57,7 @@ export function TrendChart({
           {showProfit ? (
             <span className="inline-flex items-center gap-1.5">
               <span className="size-2.5 rounded-xs bg-emerald-400" aria-hidden="true" />
-              Laba Kotor (HPP Batch)
+              Laba Kotor
             </span>
           ) : null}
         </div>
@@ -69,7 +69,10 @@ export function TrendChart({
             {showProfit ? (
               <>
                 <span className="mx-1.5 text-slate-400">·</span>
-                <span className="text-emerald-300">Laba {formatRupiah(hovered.grossProfit)}</span>
+                <span className="text-emerald-300">
+                  Laba {formatRupiah(hovered.grossProfit)}{' '}
+                  <span className="text-slate-300">(dihitung dari HPP batch)</span>
+                </span>
               </>
             ) : null}
           </div>
@@ -125,7 +128,7 @@ export function TrendChart({
                     onMouseEnter={() => setHovered(point)}
                     title={
                       showProfit
-                        ? `${formatDateID(point.date)} — Omzet: ${formatRupiah(point.revenue)}, Laba: ${formatRupiah(point.grossProfit)}`
+                        ? `${formatDateID(point.date)} — Omzet: ${formatRupiah(point.revenue)}, Laba Kotor (dihitung dari HPP batch): ${formatRupiah(point.grossProfit)}`
                         : `${formatDateID(point.date)} — Omzet: ${formatRupiah(point.revenue)}`
                     }
                     className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[1px] rounded-t px-[1px] transition-colors ${

@@ -257,13 +257,9 @@ test.describe('LajuStok E2E — Build Produksi', () => {
       await expect(page.getByRole('heading', { name: 'Selesaikan transaksi?' })).toBeHidden();
     }
 
-    // 4c. Impor Backup JSON korup -> error inline & toast tampil di atas dialog, state berjalan tetap utuh
-    if (isMobile) {
-      await page.getByRole('button', { name: 'Data dan Backup' }).click();
-    } else {
-      await page.getByRole('button', { name: 'Data & Backup' }).click();
-    }
-    await expect(page.getByRole('heading', { name: 'Data, Ekspor CSV & Backup JSON' })).toBeVisible();
+    // 4c. Impor Backup JSON korup melalui Pengaturan -> Data & Backup
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Pengaturan', exact: true })).toBeVisible();
     await page.getByLabel('Pilih berkas backup JSON').setInputFiles({
       name: 'korup.json',
       mimeType: 'application/json',
@@ -273,10 +269,9 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     await expect(
       page.locator('[popover="manual"]').getByText(/Impor dibatalkan: Format JSON tidak valid atau rusak/i),
     ).toBeVisible();
-    await page.keyboard.press('Escape');
 
-    // 4d. Reset Demo mengembalikan progres ke 0/3
-    await page.getByRole('button', { name: /Reset/i }).first().click();
+    // 4d. Reset Demo dari Pengaturan -> Data & Backup mengembalikan progres ke 0/3
+    await page.getByRole('button', { name: 'Reset Demo' }).click();
     await expect(page.getByRole('heading', { name: 'Reset data demo?' })).toBeVisible();
     await page.getByRole('button', { name: 'Ya, reset demo' }).click();
     await expect(page.getByRole('button', { name: /progres 0 dari 3/i })).toBeVisible();
@@ -292,22 +287,22 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     const isMobile = testInfo.project.name === 'mobile-390';
 
     if (!isMobile) {
-      // 5a. Uji perpindahan peran Pemilik -> Kasir -> Gudang -> Pemilik
-      const roleGroup = page.getByRole('group', { name: 'Pilih peran pengguna' });
+      // 5a. Uji perpindahan peran Pemilik -> Kasir -> Gudang -> Pemilik melalui Popover Profil Sidebar
       const navGroup = page.getByRole('navigation', { name: 'Navigasi utama' });
 
-      await roleGroup.getByRole('button', { name: 'Kasir', exact: true }).click();
-      await expect(page.getByText('Mode: Kasir')).toBeVisible();
+      await page.getByRole('button', { name: /Profil aktif: Pemilik/i }).click();
+      await page.getByRole('group', { name: 'Ganti peran demo' }).getByRole('button', { name: 'Kasir', exact: true }).click();
       await expect(page.getByText('Terkunci · Khusus Pemilik')).toBeVisible();
       await expect(navGroup.getByRole('button', { name: 'Stok Masuk' })).toHaveCount(0);
 
-      await roleGroup.getByRole('button', { name: 'Gudang', exact: true }).click();
-      await expect(page.getByText('Mode: Staf Gudang')).toBeVisible();
+      await page.getByRole('button', { name: /Profil aktif: Kasir/i }).click();
+      await page.getByRole('group', { name: 'Ganti peran demo' }).getByRole('button', { name: 'Gudang', exact: true }).click();
       await expect(page.getByText('Grafik Finansial Terkunci (Mode Gudang)')).toBeVisible();
       await expect(navGroup.getByRole('button', { name: 'Kasir' })).toHaveCount(0);
 
-      await roleGroup.getByRole('button', { name: 'Pemilik', exact: true }).click();
-      await expect(page.getByText('Mode: Pemilik')).toBeVisible();
+      await page.getByRole('button', { name: /Profil aktif: Gudang/i }).click();
+      await page.getByRole('group', { name: 'Ganti peran demo' }).getByRole('button', { name: 'Pemilik', exact: true }).click();
+      await expect(page.getByRole('button', { name: /Profil aktif: Pemilik/i })).toBeVisible();
     }
 
     // 5b. Uji ReceiptModal interaktif: toggle 58mm/80mm/A4 + tautan "Lihat di Kartu Stok"
@@ -349,16 +344,14 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     expect(a11yAudit.brokenControls).toEqual([]);
     expect(a11yAudit.unnamedButtons).toEqual([]);
 
-    // 5d. Uji Small Mobile 320px tidak mengalami horizontal overflow & role switcher mobile bebas overlap
+    // 5d. Uji Small Mobile 320px tidak mengalami horizontal overflow & tombol profil mobile dapat dibuka
     if (isMobile) {
       await openNav(page, 'Dashboard', true);
-      const mobileRoleGroup = page.getByRole('group', { name: 'Simulasi peran pengguna' });
-      await expect(mobileRoleGroup).toBeVisible();
-      const roleBox = await mobileRoleGroup.boundingBox();
-      const resetBox = await page.getByRole('button', { name: /Reset/i }).first().boundingBox();
-      if (roleBox && resetBox) {
-        expect(roleBox.y).toBeGreaterThanOrEqual(resetBox.y + resetBox.height - 1);
-      }
+      const mobileProfileBtn = page.getByRole('button', { name: /Menu profil Pemilik/i });
+      await expect(mobileProfileBtn).toBeVisible();
+      await mobileProfileBtn.click();
+      await expect(page.getByRole('group', { name: 'Ganti peran demo' })).toBeVisible();
+      await page.keyboard.press('Escape');
 
       await page.setViewportSize({ width: 320, height: 568 });
       const overflow320 = await page.evaluate(
@@ -378,10 +371,11 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     const isMobile = testInfo.project.name === 'mobile-390';
 
     if (isMobile) {
-      await page.getByRole('button', { name: 'Buka layar Login Cloud Supabase' }).click();
+      await page.getByRole('button', { name: /Menu profil Pemilik/i }).click();
     } else {
-      await page.getByRole('button', { name: 'Login Cloud' }).click();
+      await page.getByRole('button', { name: /Profil aktif: Pemilik/i }).click();
     }
+    await page.getByRole('button', { name: 'Login / Daftar Akun Lain' }).click();
 
     await expect(
       page.getByRole('heading', { name: /Autentikasi Multi-Peran dengan Proteksi Row Level Security/i }),

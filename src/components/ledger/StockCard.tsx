@@ -235,10 +235,19 @@ function LedgerTab({ initialRefQuery }: { initialRefQuery?: string | undefined }
 }
 
 const TABS = [
-  { id: 'ledger', label: 'Kartu stok (ledger)' },
-  { id: 'batch', label: 'Batch & karantina' },
+  { id: 'ledger', label: 'Riwayat Mutasi' },
+  { id: 'batch', label: 'Stok Rusak / Kedaluwarsa' },
   { id: 'opname', label: 'Stock Opname' },
 ] as const;
+
+const TAB_DESCRIPTIONS: Record<StockCardTab, string> = {
+  ledger:
+    'Catat dan lacak seluruh pergerakan stok masuk, penjualan, retur, dan penyesuaian secara permanen.',
+  batch:
+    'Pantau sisa tiap batch aktif serta bersihkan (write-off) batch rusak atau kedaluwarsa dari rak jual.',
+  opname:
+    'Cocokkan stok fisik gudang dengan catatan sistem; selisih stok wajib disertai alasan untuk audit.',
+};
 
 export function StockCard() {
   const { params } = useNav();
@@ -254,6 +263,7 @@ export function StockCard() {
         label="Bagian kartu stok"
         idPrefix={TAB_PREFIX}
       />
+      <p className="mb-3 mt-2 text-xs text-slate-300">{TAB_DESCRIPTIONS[tab]}</p>
       <TabPanel idPrefix={TAB_PREFIX} id={tab}>
         {tab === 'ledger' ? <LedgerTab initialRefQuery={params.ledgerRefQuery} /> : null}
         {tab === 'batch' ? <BatchTab /> : null}

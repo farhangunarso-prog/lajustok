@@ -6,7 +6,7 @@
 -- ============================================================================
 
 begin;
-
+  
 -- Siapkan 3 user uji sementara di auth.users -> trigger otomatis mengisi public.profiles
 insert into auth.users (id, email, raw_user_meta_data)
 values

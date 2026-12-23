@@ -30,9 +30,9 @@ interface CatalogRow {
 
 const FILTERS: readonly { id: CatalogFilter; label: string }[] = [
   { id: 'semua', label: 'Semua' },
-  { id: 'restock', label: 'Perlu restock' },
-  { id: 'hampir-exp', label: 'Hampir kedaluwarsa' },
-  { id: 'karantina', label: 'Ada karantina' },
+  { id: 'restock', label: 'Menipis' },
+  { id: 'hampir-exp', label: 'Hampir Kedaluwarsa' },
+  { id: 'karantina', label: 'Karantina' },
   { id: 'nonaktif', label: 'Nonaktif' },
 ];
 
@@ -207,7 +207,7 @@ export function Catalog() {
         return (
           <div className="flex flex-wrap justify-end gap-1 md:justify-start">
             <Badge tone={status.tone}>{status.text}</Badge>
-            {row.metric.expiringSoonStock > 0 ? <Badge tone="warning">Hampir kedaluwarsa</Badge> : null}
+            {row.metric.expiringSoonStock > 0 ? <Badge tone="warning">Hampir Kedaluwarsa</Badge> : null}
             {row.metric.quarantinedStock > 0 ? <Badge tone="danger">Karantina</Badge> : null}
           </div>
         );

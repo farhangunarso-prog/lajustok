@@ -325,7 +325,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
     }
   }
 
-  // Pintasan keyboard Kasir tetap aktif penuh (Ctrl/Cmd+K, /, Ctrl/Cmd+Enter).
+  // Pintasan keyboard Kasir tetap aktif penuh (F2, Ctrl/Cmd+K, /, Ctrl/Cmd+Enter).
   const latest = useRef({ requestCheckout, tab });
   useEffect(() => {
     latest.current = { requestCheckout, tab };
@@ -336,7 +336,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
         return;
       }
       const modifier = event.ctrlKey || event.metaKey;
-      if (modifier && event.key.toLowerCase() === 'k') {
+      if (event.key === 'F2' || (modifier && event.key.toLowerCase() === 'k')) {
         event.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -394,6 +394,25 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
         </TabPanel>
       ) : (
         <TabPanel idPrefix={TAB_PREFIX} id="jual">
+          {/* Penanda alur 1 baris + chip shortcut keyboard halus */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2 text-xs text-slate-300">
+            <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <li className="font-medium text-slate-100">1. Pilih Barang</li>
+              <li aria-hidden="true" className="text-slate-500">→</li>
+              <li className="font-medium text-slate-100">2. Cek Batch Otomatis (FEFO)</li>
+              <li aria-hidden="true" className="text-slate-500">→</li>
+              <li className="font-medium text-slate-100">3. Bayar &amp; Struk</li>
+            </ol>
+            <div className="hidden items-center gap-1.5 text-[11px] text-slate-400 sm:flex">
+              <kbd className="rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-slate-200">F2</kbd>
+              <span>Cari</span>
+              <kbd className="ml-1 rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-slate-200">Enter</kbd>
+              <span>Tambah</span>
+              <kbd className="ml-1 rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-slate-200">Esc</kbd>
+              <span>Bersihkan</span>
+            </div>
+          </div>
+
           {/* Layout flex anti-terpotong pada 1280px–1440px: katalog fleksibel + panel keranjang sticky */}
           <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
             <section aria-labelledby="catalog-title" className="min-w-0 flex-1">

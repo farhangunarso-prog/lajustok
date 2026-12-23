@@ -15,17 +15,19 @@ Dokumen ini mencatat rincian pengujian otomatis aktual pada kode sumber **LajuSt
 
 ---
 
-## 2. Rincian Eksak Unit Test (`npx vitest run` — 6 File, 96 Kasus Uji)
+## 2. Rincian Eksak Unit Test (`npm test` → `vitest run` — 6 Berkas, 96 Kasus Uji Aktual)
 
-| No. | Berkas Unit Test | Jumlah Kasus Uji | Cakupan Pengujian Spesifik |
-| :---: | --- | :---: | --- |
-| 1 | `src/utils/__tests__/productCatalog.test.ts` | **26** | `addProduct` & `updateProduct`: penolakan SKU duplikat (*case-insensitive*), harga/ROP tidak valid, faktor konversi satuan sekunder (`<= 1`, desimal, `NaN`), serta penguncian `baseUnit` & satuan terpakai pada SKU berriwayat. |
-| 2 | `src/utils/__tests__/exportUtils.test.ts` | **24** | UTF-8 BOM (`\uFEFF`), sanitasi ketat *CSV formula injection* (`=`, `+`, `-`, `@`, `\t`, string negatif berbahaya vs angka negatif murni), escaping RFC 4180, dan validasi struktur impor Backup JSON `schemaVersion: 1`. |
-| 3 | `src/utils/__tests__/inventoryEngine.test.ts` | **20** | Konversi multi-satuan, *split-batch* FEFO + HPP per batch, eksklusi batch kedaluwarsa, anti-overselling akumulatif lintas baris/satuan, retur layak jual & rusak, blokir *over-return*, Stock Opname (`+`/`-`/`0`), *write-off*, `daysOfInventory === null`, konsistensi ledger seed, audit trail `actorRole`/`actorName`, validasi `cashReceived` (kembalian), `toggleProductActive`, dan `addSupplier`. |
-| 4 | `src/services/__tests__/authAndRepository.test.ts` | **11** | Verifikasi `PRODUCTION_AUTH_IMPLEMENTED === true`, deteksi `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY`, kontrol **Zero-Friction Auto-Login Cloud Demo** & flag `manualLogout`, pemetaan 2 arah `DbRole` ↔ `UserRole`, pemilihan `SupabaseRepository` vs `LocalRepository`, matriks guard RBAC/RLS 9 jenis mutasi untuk `pemilik`/`kasir`/`gudang`, deteksi delta state, dan penolakan mutasi ilegal di repository. |
-| 5 | `src/utils/__tests__/phase3Helpers.test.ts` | **9** | Pengelompokan Draf PO 1-klik per supplier + pembulatan satuan beli, heuristik Saran Promo FEFO (`0–7`, `8–14`, `15–30` hari; eksklusi batch expired `< 0`), detektor otomatis *Panduan Uji 60 Detik* (`0/3` → `3/3`), dan `verifyLedgerIntegrity`. |
-| 6 | `src/utils/__tests__/storage.test.ts` | **6** | Persistensi `localStorage` berversi (`lajustok_state_v1`), pemulihan otomatis saat JSON/skema korup, determinisme `resetDemoState()`, dan isolasi metrik sesi `lajustok_session_v1`. |
-| — | **TOTAL VITEST** | **96** | **Seluruh 96 pengujian lulus (`0` gagal)** |
+> **Catatan Transparansi Hitungan:** Di seluruh 6 berkas unit test terdapat **56 blok `it(` statis** dan **5 blok `it.each(` terparameterisasi** yang diekspansi otomatis oleh Vitest menjadi **40 kasus uji**, sehingga total eksekusi aktual pada output `npm test` adalah **96 kasus uji**.
+
+| No. | Berkas Unit Test | Jumlah Kasus Uji Aktual | Catatan `it(` / `it.each(` | Cakupan Pengujian Spesifik |
+| :---: | --- | :---: | --- | --- |
+| 1 | `src/utils/__tests__/productCatalog.test.ts` | **26** | `8` `it(` + `2` `it.each(` (18 kasus) | `addProduct` & `updateProduct`: penolakan SKU duplikat (*case-insensitive*), harga/ROP tidak valid, faktor konversi satuan sekunder (`<= 1`, desimal, `NaN`), serta penguncian `baseUnit` & satuan terpakai pada SKU berriwayat. |
+| 2 | `src/utils/__tests__/exportUtils.test.ts` | **24** | `7` `it(` + `2` `it.each(` (17 kasus) | UTF-8 BOM (`\uFEFF`), sanitasi ketat *CSV formula injection* (`=`, `+`, `-`, `@`, `\t`, string negatif berbahaya vs angka negatif murni), escaping RFC 4180, dan validasi struktur impor Backup JSON `schemaVersion: 1`. |
+| 3 | `src/utils/__tests__/inventoryEngine.test.ts` | **20** | `15` `it(` + `1` `it.each(` (5 kasus) | Konversi multi-satuan, *split-batch* FEFO + HPP per batch, eksklusi batch kedaluwarsa, anti-overselling akumulatif lintas baris/satuan, retur layak jual & rusak, blokir *over-return*, Stock Opname (`+`/`-`/`0`), *write-off*, `daysOfInventory === null`, konsistensi ledger seed, audit trail `actorRole`/`actorName`, validasi `cashReceived` (kembalian), `toggleProductActive`, dan `addSupplier`. |
+| 4 | `src/services/__tests__/authAndRepository.test.ts` | **11** | `11` `it(` (tanpa `it.each`) | Verifikasi `PRODUCTION_AUTH_IMPLEMENTED === true`, deteksi `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY`, kontrol **Zero-Friction Auto-Login Cloud Demo** & flag `manualLogout`, pemetaan 2 arah `DbRole` ↔ `UserRole`, pemilihan `SupabaseRepository` vs `LocalRepository`, matriks guard RBAC/RLS 9 jenis mutasi untuk `pemilik`/`kasir`/`gudang`, deteksi delta state, dan penolakan mutasi ilegal di repository. |
+| 5 | `src/utils/__tests__/phase3Helpers.test.ts` | **9** | `9` `it(` (tanpa `it.each`) | Pengelompokan Draf PO 1-klik per supplier + pembulatan satuan beli, heuristik Saran Promo FEFO (`0–7`, `8–14`, `15–30` hari; eksklusi batch expired `< 0`), detektor otomatis *Panduan Uji 60 Detik* (`0/3` → `3/3`), dan `verifyLedgerIntegrity`. |
+| 6 | `src/utils/__tests__/storage.test.ts` | **6** | `6` `it(` (tanpa `it.each`) | Persistensi `localStorage` berversi (`lajustok_state_v1`), pemulihan otomatis saat JSON/skema korup, determinisme `resetDemoState()`, dan isolasi metrik sesi `lajustok_session_v1`. |
+| — | **TOTAL VITEST** | **96** | **`56` `it(` + `5` `it.each(` (40 kasus)** | **Seluruh 96 eksekusi lulus (`0` gagal)** |
 
 ---
 
@@ -60,3 +62,24 @@ Seluruh skenario dijalankan pada hasil `npm run build` melalui `vite preview` be
 8. **`RLS-08` (Gudang — Blokir POS RPC):** Panggilan `process_fefo_checkout` oleh Staf Gudang ditolak dengan `FORBIDDEN_ROLE`.
 9. **`RLS-09` (Pemilik — Akses Penuh):** Pemilik dapat membaca seluruh transaksi dan metrik laba kotor.
 10. **`RLS-10a & RLS-10b` (Immutable Ledger & Eksklusi Batch Expired):** Penghapusan baris `public.stock_ledger` ditolak bahkan untuk Pemilik (`IMMUTABLE_LEDGER`), dan batch kedaluwarsa (`CRM-EXP01`) otomatis dikecualikan dari stok layak jual pada RPC server.
+
+---
+
+## 5. Cara Verifikasi Independen oleh Dewan Juri
+
+Seluruh klaim pengujian di atas bersifat **terbuka dan dapat direproduksi langsung oleh juri**:
+
+### A. Melalui Tab GitHub Actions CI (Tanpa Instalasi Lokal)
+1. Buka tab **Actions** pada repositori: https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml
+2. Pilih eksekusi terbaru workflow **`CI Verification`** pada branch `main` (atau picu manual lewat tombol *Run workflow*).
+3. Periksa log aktual `npx tsc --noEmit`, `npx vitest run` (**96/96 lulus**), `npm run build`, dan `npm run test:e2e` (**18/18 lulus**), serta unduh artifact **`playwright-report`** untuk melihat laporan visual HTML Playwright.
+
+### B. Melalui Terminal Lokal (1 Perintah)
+```bash
+git clone https://github.com/farhangunarso-prog/lajustok.git
+cd lajustok
+npm ci
+npx playwright install chromium
+npm run verify
+```
+Perintah `npm run verify` menjalankan secara berurutan: `tsc --noEmit && vitest run && npm run build && npm run test:e2e`.

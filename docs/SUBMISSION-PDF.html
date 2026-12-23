@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dokumen Ringkasan Karya — LajuStok (AXIS 2026 | Kategori A)</title>
+    <style>
+      :root {
+        --ink: #0f172a;
+        --muted: #475569;
+        --line: #cbd5e1;
+        --soft: #f8fafc;
+        --accent: #4338ca;
+        --accent-soft: #eef2ff;
+        --ok: #047857;
+        --ok-soft: #ecfdf5;
+      }
+      @page {
+        size: A4;
+        margin: 15mm 16mm;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #e2e8f0;
+        color: var(--ink);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-size: 10.5pt;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+      }
+      .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: #0f172a;
+        color: #f8fafc;
+        padding: 10px 20px;
+        font-size: 13px;
+      }
+      .toolbar button {
+        border: 0;
+        border-radius: 8px;
+        background: #4f46e5;
+        color: #fff;
+        font-weight: 600;
+        padding: 8px 14px;
+        cursor: pointer;
+      }
+      .page {
+        width: 210mm;
+        min-height: 297mm;
+        margin: 14px auto;
+        background: #fff;
+        padding: 15mm 16mm;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+        break-after: page;
+        page-break-after: always;
+      }
+      .page:last-of-type {
+        break-after: auto;
+        page-break-after: auto;
+      }
+      .eyebrow {
+        display: inline-block;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 8.5pt;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 8px 0 4px;
+        font-size: 19pt;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      .subtitle {
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 10.5pt;
+      }
+      h2 {
+        margin: 16px 0 8px;
+        padding-bottom: 4px;
+        border-bottom: 1.5px solid var(--accent);
+        font-size: 12.5pt;
+        color: var(--accent);
+      }
+      h3 {
+        margin: 11px 0 5px;
+        font-size: 10.5pt;
+        color: var(--ink);
+      }
+      p {
+        margin: 0 0 8px;
+      }
+      ul,
+      ol {
+        margin: 0 0 8px;
+        padding-left: 18px;
+      }
+      li {
+        margin-bottom: 4px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 8px 0 12px;
+        font-size: 9.2pt;
+      }
+      th,
+      td {
+        border: 1px solid var(--line);
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: var(--soft);
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin: 8px 0 12px;
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--soft);
+        padding: 10px 12px;
+      }
+      .card-ok {
+        border-color: #a7f3d0;
+        background: var(--ok-soft);
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 8.2pt;
+        font-weight: 700;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .badge-ok {
+        background: #d1fae5;
+        color: var(--ok);
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 8.8pt;
+        background: #f1f5f9;
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .footer-note {
+        margin-top: 14px;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        font-size: 8.5pt;
+        color: var(--muted);
+      }
+      @media print {
+        body {
+          background: #fff;
+        }
+        .toolbar {
+          display: none !important;
+        }
+        .page {
+          width: auto;
+          min-height: auto;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <span>Dokumen Ringkasan Karya LajuStok — Format Siap Ekspor PDF A4 (4 Halaman)</span>
+      <button type="button" onclick="window.print()">Cetak / Simpan sebagai PDF (A4)</button>
+    </div>
+
+    <!-- HALAMAN 1: PROFIL KARYA, MASALAH UMKM & SOLUSI FEFO -->
+    <section class="page">
+      <span class="eyebrow">AXIS 2026 · GALAKSI 2026 · Kategori A (Business &amp; Enterprise Digitalization)</span>
+      <h1>LajuStok — Sistem Inventori &amp; Kasir Multi-Satuan FEFO</h1>
+      <p class="subtitle">
+        Platform digitalisasi operasional persediaan berbasis batch FEFO, kasir multi-satuan, autentikasi
+        multi-peran Supabase Auth JWT + PostgreSQL Row Level Security (RLS), dan kartu stok permanen untuk
+        distributor bahan baku kafe &amp; toko kue skala UKM.
+      </p>
+
+      <h2>1. Profil Aplikasi &amp; Identitas Karya</h2>
+      <table>
+        <tbody>
+          <tr>
+            <th style="width: 30%">Nama Aplikasi</th>
+            <td><strong>LajuStok</strong> — Sistem Inventori &amp; Kasir Multi-Satuan FEFO</td>
+          </tr>
+          <tr>
+            <th>Kategori Kompetisi</th>
+            <td>Kategori A — Business &amp; Enterprise Digitalization (AXIS 2026 / GALAKSI 2026)</td>
+          </tr>
+          <tr>
+            <th>Peserta / Developer</th>
+            <td><strong>Farhan Gunarso</strong> — Universitas Teknokrat Indonesia</td>
+          </tr>
+          <tr>
+            <th>Live Demo URL (Publik)</th>
+            <td><a href="https://lajustok.pages.dev">https://lajustok.pages.dev</a> <em>(Zero-Friction Auto-Login Cloud Demo)</em></td>
+          </tr>
+          <tr>
+            <th>Repository GitHub (Publik)</th>
+            <td><a href="https://github.com/farhangunarso-prog/lajustok">https://github.com/farhangunarso-prog/lajustok</a></td>
+          </tr>
+          <tr>
+            <th>CI Verification (GitHub Actions)</th>
+            <td><a href="https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml">github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml</a></td>
+          </tr>
+          <tr>
+            <th>Stack Teknologi Produksi</th>
+            <td>React 19, TypeScript Strict, Vite 6 (Brotli/Gzip), Tailwind CSS v4, Supabase PostgreSQL + Auth JWT + RLS, Cloudflare Pages, PWA Manifest</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>2. Rumusan Masalah UMKM &amp; Solusi LajuStok</h2>
+      <p>
+        Distributor dan agen bahan baku kafe serta toko kue skala UKM di Indonesia mengelola bahan pangan
+        mudah kedaluwarsa (biji kopi, susu UHT, whipping cream, sirup, cokelat) dengan satuan beli-jual yang
+        berbeda-beda (<code>Dus</code>, <code>Box</code>, <code>Karung</code>, <code>Pack</code> ↔ satuan dasar).
+        Pencatatan manual menimbulkan empat kebocoran utama: salah konversi satuan, kerugian <em>expired waste</em>,
+        <em>overselling</em> lintas satuan, serta hilangnya jejak audit antar-staf.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Invarian Inti Bisnis (Engine FEFO Atomik)</h3>
+          <ul>
+            <li><strong>Single Source of Truth Batch:</strong> Produk tidak menyimpan kolom <code>stock</code>; stok layak jual dihitung dinamis dari batch <code>ACTIVE</code> yang belum kedaluwarsa.</li>
+            <li><strong>Split-Batch FEFO + HPP Akurat:</strong> Pesanan yang melampaui sisa batch terdekat otomatis memecah alokasi ke batch berikutnya dengan perhitungan COGS per batch.</li>
+            <li><strong>Aritmetika Bilangan Bulat:</strong> Seluruh kuantitas dasar dan nominal Rupiah berupa integer aman (bebas galat <em>floating-point</em>).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Fitur Pencegahan Kerugian Operasional</h3>
+          <ul>
+            <li><strong>Anti-Overselling Akumulatif:</strong> Memblokir keranjang yang totalnya melebihi stok layak jual meski SKU sama dipecah ke satuan berbeda (<code>Dus</code> + <code>Pcs</code>).</li>
+            <li><strong>Retur, Stock Opname &amp; Write-Off:</strong> Retur layak jual kembali ke batch asal; retur rusak &amp; karantina tidak menambah stok layak jual; semua tercatat di <em>immutable ledger</em>.</li>
+            <li><strong>Analitik Risiko &amp; Draf PO 1-Klik:</strong> Estimasi <code>daysOfInventory</code>, Simulasi Penyelamatan Margin FEFO (≤ 30 hari), dan Draf PO otomatis per supplier.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-note">
+        <span>LajuStok — AXIS 2026 | Kategori A</span>
+        <span>Halaman 1 dari 4</span>
+      </div>
+    </section>
+
+    <!-- HALAMAN 2: ARSITEKTUR PRODUKSI CLOUD & KEAMANAN RLS -->
+    <section class="page">
+      <h2>3. Arsitektur Produksi Cloud &amp; Keamanan Multi-Peran</h2>
+      <p>
+        LajuStok mengimplementasikan <strong>Dual-Mode Repository Architecture</strong>
+        (<code>PRODUCTION_AUTH_IMPLEMENTED = true</code>): terhubung penuh ke <strong>Supabase PostgreSQL + Auth JWT + Row Level Security (RLS)</strong>
+        pada produksi Cloudflare Pages, serta memiliki fallback otomatis ke <strong>Mode Sandbox Lokal</strong>
+        apabila lingkungan berjalan offline atau sedang diuji secara deterministik oleh E2E CI.
+      </p>
+
+      <h3>A. Skema 11 Tabel PostgreSQL &amp; Constraint Anti-Stok-Negatif</h3>
+      <p>
+        Migrasi siap eksekusi tersedia di <code>supabase/migrations/001_schema_and_rls.sql</code> dan
+        <code>002_fefo_checkout_rpc.sql</code> mencakup 11 tabel relasional: <code>profiles</code>,
+        <code>suppliers</code>, <code>products</code>, <code>batches</code> (dengan <code>CHECK (remaining_base_qty &gt;= 0)</code>
+        dan indeks komposit FEFO), <code>purchase_orders</code>, <code>transactions</code>,
+        <code>transaction_items</code>, <code>returns</code>, <code>opnames</code>, <code>write_offs</code>, dan
+        <code>stock_ledger</code>.
+      </p>
+
+      <h3>B. Matriks Kebijakan Row Level Security (RLS) per Peran</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Tabel Database</th>
+            <th>Anonim</th>
+            <th>Kasir (<code>kasir</code>)</th>
+            <th>Gudang (<code>gudang</code>)</th>
+            <th>Pemilik (<code>pemilik</code>)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>profiles</code></td>
+            <td>Diblokir</td>
+            <td>Baca profil sendiri</td>
+            <td>Baca profil sendiri</td>
+            <td>Baca &amp; ubah semua</td>
+          </tr>
+          <tr>
+            <td><code>suppliers</code> &amp; <code>products</code></td>
+            <td>Diblokir</td>
+            <td>Read-only (<code>SELECT</code>)</td>
+            <td><code>SELECT, INSERT, UPDATE</code></td>
+            <td><code>SELECT, INSERT, UPDATE</code></td>
+          </tr>
+          <tr>
+            <td><code>batches</code>, <code>purchase_orders</code>, <code>opnames</code>, <code>write_offs</code></td>
+            <td>Diblokir</td>
+            <td>Batch: baca saja (mutasi via RPC); PO/Opname: diblokir</td>
+            <td><code>SELECT, INSERT, UPDATE</code></td>
+            <td><code>SELECT, INSERT, UPDATE</code></td>
+          </tr>
+          <tr>
+            <td><code>transactions</code>, <code>transaction_items</code>, <code>returns</code></td>
+            <td>Diblokir</td>
+            <td><code>SELECT, INSERT</code></td>
+            <td><strong>Diblokir di DB</strong></td>
+            <td><code>SELECT, INSERT</code></td>
+          </tr>
+          <tr>
+            <td><code>stock_ledger</code> <em>(Append-Only)</em></td>
+            <td>Diblokir</td>
+            <td><code>INSERT</code> (jual/retur)</td>
+            <td><code>SELECT, INSERT</code> (PO/opname/WO)</td>
+            <td><code>SELECT, INSERT</code> <strong>(0 UPDATE/DELETE)</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>C. Atomic Server-Side FEFO RPC &amp; Zero-Friction Auto-Login Cloud Demo</h3>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Anti Race-Condition Multi-Kasir</h3>
+          <p>
+            Fungsi PostgreSQL <code>process_fefo_checkout(...)</code> memverifikasi <code>auth.uid()</code>
+            dan peran <code>pemilik</code>/<code>kasir</code>, mengunci baris batch aktif dengan
+            <code>ORDER BY expiry_date ASC FOR UPDATE</code>, mengecualikan batch kedaluwarsa, lalu
+            menulis header transaksi, detail item, dan <code>stock_ledger</code> dalam satu transaksi atomik.
+          </p>
+        </div>
+        <div class="card card-ok">
+          <h3>Zero-Friction Auto-Login &amp; Ganti Akun JWT</h3>
+          <p>
+            Saat juri membuka <a href="https://lajustok.pages.dev">lajustok.pages.dev</a>, sistem otomatis
+            menjalankan <code>signInWithPassword</code> ke akun demo <strong>Pemilik</strong> (JWT + RLS nyata).
+            Di sidebar, tombol <strong>Ganti Akun Cloud (JWT)</strong> (<code>Pemilik</code> | <code>Kasir</code> | <code>Gudang</code>)
+            melakukan autentikasi ulang sungguhan dan membaca peran dari <code>public.profiles</code>.
+          </p>
+        </div>
+      </div>
+
+      <div class="footer-note">
+        <span>LajuStok — Arsitektur Cloud &amp; Keamanan RLS</span>
+        <span>Halaman 2 dari 4</span>
+      </div>
+    </section>
+
+    <!-- HALAMAN 3: PANDUAN EVALUASI JURI 60 DETIK & DESAIN LAYAR -->
+    <section class="page">
+      <h2>4. Panduan Evaluasi Juri 60 Detik (Tanpa Mengetik Login)</h2>
+      <p>
+        Buka <a href="https://lajustok.pages.dev">https://lajustok.pages.dev</a> di mode Incognito (Desktop
+        maupun Mobile). Aplikasi langsung masuk ke Dashboard dengan sesi JWT aktif. Klik tombol
+        <strong>Uji 60 Detik (0/3)</strong> di pojok kanan atas untuk memantau progres yang terdeteksi otomatis
+        dari <em>immutable ledger</em>:
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 14%">Langkah</th>
+            <th style="width: 28%">Skenario Uji</th>
+            <th>Tindakan Cepat &amp; Bukti yang Muncul</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>00–20 dtk</strong></td>
+            <td><strong>Split-Batch FEFO, Barcode &amp; Nota Interaktif</strong></td>
+            <td>
+              Buka <strong>Kasir</strong>, klik <strong>Simulasi Scan</strong> (atau cari <code>KOP-ARB-1K</code>), ubah satuan
+              ke <strong>Dus</strong> (<code>1 Dus = 12 Pcs</code>). Pratinjau FEFO real-time menampilkan
+              <code>Split-batch</code> (<code>KOP-A01</code> 8 Pcs + <code>KOP-B02</code> 4 Pcs). Isi <em>Uang Diterima</em>
+              untuk melihat kembalian otomatis, selesaikan checkout → <strong>Pratinjau Nota</strong>
+              (<code>58mm</code>/<code>80mm</code>/<code>A4</code>, Salin Teks, WhatsApp, PDF) → klik <strong>Lihat di Kartu Stok</strong>.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>20–40 dtk</strong></td>
+            <td><strong>Blokir Overselling &amp; Retur / Stock Opname</strong></td>
+            <td>
+              Di Kasir, ubah <code>KOP-ARB-1K</code> ke <code>3 Dus</code> (<code>36 Pcs &gt; 32 Pcs</code> layak jual) →
+              error inline tampil &amp; checkout ditolak atomik. Lalu buka tab <strong>Riwayat &amp; Retur</strong> atau
+              <strong>Kartu Stok → Stock Opname</strong> untuk menguji entri kompensasi permanen pada ledger.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>40–60 dtk</strong></td>
+            <td><strong>Ganti Akun Multi-Peran (JWT + RLS) &amp; Inovasi</strong></td>
+            <td>
+              Di sidebar kiri, klik <strong>Kasir</strong> lalu <strong>Gudang</strong> pada blok <em>Ganti Akun Cloud (JWT)</em>
+              untuk melihat proteksi HPP/margin &amp; menu per peran. Kembali ke <strong>Pemilik</strong>, cek
+              <strong>Simulasi Promo FEFO</strong>, <strong>Draf PO 1-Klik</strong>, dan <strong>Data &amp; Backup (CSV/JSON)</strong>.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>5. Rancangan Antarmuka, Aksesibilitas &amp; Optimasi Performa</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>UI/UX Enterprise &amp; Responsivitas</h3>
+          <ul>
+            <li>Palet <em>Dark-Slate Enterprise</em> berstandar kontras <strong>WCAG 2.1 AA (&ge; 4.5:1)</strong> dengan <code>tabular-nums</code> di seluruh angka Rupiah &amp; stok.</li>
+            <li>Sidebar <em>auto-collapse</em> di Kasir agar panel checkout tidak terpotong pada <code>1280px–1440px</code>; <em>bottom sheet</em> + target sentuh &ge; 44px dan <code>0px</code> overflow hingga <code>320px</code> (Small Mobile).</li>
+            <li>Pintasan keyboard penuh di Kasir (<code>Ctrl+K</code>, <code>/</code>, <code>&uarr;&darr;</code>, <code>Enter</code>, <code>Ctrl+Enter</code>, <code>Esc</code>) dengan modal guard &amp; Toast posisi kanan atas bebas overlap.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Optimasi Core Web Vitals &amp; PWA</h3>
+          <ul>
+            <li>Pemecahan chunk dinamis: <code>@supabase/supabase-js</code>, <code>LoginScreen</code>, <code>TrendChart</code>, <code>ReceiptModal</code>, dan modul non-Dashboard dimuat secara lazy.</li>
+            <li>Zero external font network request (system UI stack) + pre-paint shell inline pada <code>index.html</code> + kompresi Brotli/Gzip pada preview &amp; Cloudflare Pages.</li>
+            <li>PWA Web App Manifest (<code>manifest.webmanifest</code>) siap di-install ke layar utama HP/Desktop.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-note">
+        <span>LajuStok — Panduan Uji 60 Detik &amp; UI/UX</span>
+        <span>Halaman 3 dari 4</span>
+      </div>
+    </section>
+
+    <!-- HALAMAN 4: BUKTI PENGUJIAN OTOMATIS & VERIFIKASI INDEPENDEN -->
+    <section class="page">
+      <h2>6. Ringkasan Kualitas &amp; Bukti Pengujian Terverifikasi</h2>
+      <p>
+        Seluruh klaim fungsionalitas, integritas stok FEFO, keamanan RBAC/RLS, dan responsivitas lintas layar
+        diuji secara otomatis dan dapat diverifikasi ulang secara independen oleh dewan juri.
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Lapisan Pengujian</th>
+            <th>Cakupan Berkas</th>
+            <th style="width: 18%">Jumlah Tes</th>
+            <th style="width: 18%">Status Aktual</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>TypeScript Strict Check</strong></td>
+            <td><code>npx tsc --noEmit</code> &amp; <code>tsconfig.build.json</code> (<code>strict</code>, <code>noUncheckedIndexedAccess</code>, <code>exactOptionalPropertyTypes</code>)</td>
+            <td>Seluruh proyek</td>
+            <td><span class="badge badge-ok">0 Error</span></td>
+          </tr>
+          <tr>
+            <td><strong>Vitest Unit &amp; Integration (<code>npm test</code>)</strong></td>
+            <td>
+              <code>productCatalog.test.ts</code> (26: 8 <code>it</code> + 2 <code>it.each</code>),
+              <code>exportUtils.test.ts</code> (24: 7 <code>it</code> + 2 <code>it.each</code>),
+              <code>inventoryEngine.test.ts</code> (20: 15 <code>it</code> + 1 <code>it.each</code>),
+              <code>authAndRepository.test.ts</code> (11), <code>phase3Helpers.test.ts</code> (9),
+              <code>storage.test.ts</code> (6) — total <strong>56 <code>it(</code> + 5 <code>it.each(</code> (40 kasus)</strong>
+            </td>
+            <td><strong>6 berkas · 96 eksekusi</strong></td>
+            <td><span class="badge badge-ok">96 / 96 Lulus</span></td>
+          </tr>
+          <tr>
+            <td><strong>Playwright E2E Produksi</strong></td>
+            <td><code>e2e/lajustok.spec.ts</code> — 6 skenario (Navigasi, Split-Batch FEFO + Print + Reload, Overselling + Retur + Opname, Keyboard + JSON Korup + Reset, RBAC + Nota + Audit A11y/320px, LoginScreen Dual-Mode) &times; 3 viewport (<code>1440px</code>, <code>1280px</code>, <code>390px</code>)</td>
+            <td><strong>18 tes E2E</strong></td>
+            <td><span class="badge badge-ok">18 / 18 Lulus</span></td>
+          </tr>
+          <tr>
+            <td><strong>PostgreSQL RLS &amp; RPC SQL</strong></td>
+            <td><code>supabase/verify_rls.sql</code> — 10 skenario asersi positif/negatif (<code>anon</code>, <code>kasir</code>, <code>gudang</code>, <code>pemilik</code>, immutable ledger, eksklusi batch expired)</td>
+            <td><strong>10 skenario SQL</strong></td>
+            <td><span class="badge">Siap Eksekusi</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>7. Cara Verifikasi Pengujian Independen oleh Juri</h2>
+      <div class="grid-2">
+        <div class="card card-ok">
+          <h3>Opsi 1 — GitHub Actions CI (Langsung di Browser)</h3>
+          <ol>
+            <li>Buka tab <strong>Actions</strong> di <a href="https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml">github.com/farhangunarso-prog/lajustok/actions</a>.</li>
+            <li>Periksa eksekusi workflow <code>CI Verification</code> (Node.js 20, Ubuntu).</li>
+            <li>Unduh artifact <code>playwright-report</code> untuk memeriksa laporan HTML E2E lengkap.</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h3>Opsi 2 — Verifikasi Lokal 1 Perintah</h3>
+          <p>Jalankan perintah berikut di terminal:</p>
+          <p><code>git clone https://github.com/farhangunarso-prog/lajustok.git</code></p>
+          <p><code>cd lajustok &amp;&amp; npm ci &amp;&amp; npx playwright install chromium</code></p>
+          <p><code>npm run verify</code></p>
+          <p style="margin-bottom: 0; font-size: 8.8pt; color: var(--muted)">
+            Menjalankan <code>tsc --noEmit &amp;&amp; vitest run &amp;&amp; npm run build &amp;&amp; npm run test:e2e</code> secara berurutan.
+          </p>
+        </div>
+      </div>
+
+      <h2>8. Kepatuhan Lisensi Open-Source &amp; Keamanan Repositori</h2>
+      <p>
+        Seluruh dependensi menggunakan lisensi open-source yang sah (<code>react</code>, <code>react-dom</code>,
+        <code>@supabase/supabase-js</code>, <code>tailwindcss</code>, <code>vite</code>, <code>vitest</code>: MIT;
+        <code>lucide-react</code>: ISC; <code>typescript</code>, <code>@playwright/test</code>: Apache-2.0).
+        Tidak ada <em>secret key</em> atau kredensial sensitif yang disimpan di repositori publik; seluruh variabel
+        lingkungan produksi dikelola melalui Cloudflare Pages Environment Variables dengan templat bersih di
+        <code>.env.example</code>.
+      </p>
+
+      <div class="footer-note">
+        <span>Farhan Gunarso — Universitas Teknokrat Indonesia · LajuStok (AXIS 2026)</span>
+        <span>Halaman 4 dari 4</span>
+      </div>
+    </section>
+  </body>
+</html>

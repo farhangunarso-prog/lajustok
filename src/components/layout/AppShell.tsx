@@ -1,12 +1,9 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  Activity,
-  ChevronRight,
+  Check,
+  ChevronDown,
   ClipboardList,
-  Cloud,
-  Database,
-  HardDrive,
   KeyRound,
   LayoutDashboard,
   ListChecks,
@@ -16,22 +13,19 @@ import {
   PackagePlus,
   PanelLeftClose,
   PanelLeftOpen,
-  RotateCcw,
+  Settings,
   ShoppingCart,
   Sparkles,
-  UserCheck,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
-import { useInventory } from '../../state/InventoryContext.tsx';
 import { useAuth } from '../../state/AuthContext.tsx';
+import { useInventory } from '../../state/InventoryContext.tsx';
 import { useNav } from '../../state/NavContext.tsx';
 import { ROLE_MATRIX, useRole } from '../../state/RoleContext.tsx';
 import type { DbRole } from '../../services/supabaseClient.ts';
 import type { UserRole, ViewId } from '../../types/ui.ts';
-import { formatDateID } from '../../utils/format.ts';
 import { evaluateJudgeGuideProgress } from '../../utils/phase3Helpers.ts';
-import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { AmbientBackdrop } from '../ui/MotionPrimitives.tsx';
@@ -40,33 +34,29 @@ import { useToast } from '../ui/Toast.tsx';
 const JudgeGuideDrawer = lazy(() =>
   import('../guide/JudgeGuideDrawer.tsx').then((m) => ({ default: m.JudgeGuideDrawer })),
 );
-const DataBackupModal = lazy(() =>
-  import('../data/DataBackupModal.tsx').then((m) => ({ default: m.DataBackupModal })),
-);
-const SystemHealthModal = lazy(() =>
-  import('../system/SystemHealthModal.tsx').then((m) => ({ default: m.SystemHealthModal })),
+const SettingsModal = lazy(() =>
+  import('../settings/SettingsModal.tsx').then((m) => ({ default: m.SettingsModal })),
 );
 
 interface NavItem {
   id: ViewId;
   label: string;
-  section: string;
   title: string;
   icon: LucideIcon;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', section: 'Ringkasan', title: 'Dashboard Operasional', icon: LayoutDashboard },
-  { id: 'katalog', label: 'Katalog', section: 'Persediaan', title: 'Katalog & Multi-Satuan', icon: Package },
-  { id: 'stok-masuk', label: 'Stok Masuk', section: 'Persediaan', title: 'Stok Masuk (Pembelian / PO)', icon: PackagePlus },
-  { id: 'kasir', label: 'Kasir', section: 'Operasional', title: 'Kasir / Transaksi Penjualan', icon: ShoppingCart },
-  { id: 'kartu-stok', label: 'Kartu Stok', section: 'Audit', title: 'Kartu Stok & Batch', icon: ClipboardList },
+  { id: 'dashboard', label: 'Dashboard', title: 'Dashboard Operasional', icon: LayoutDashboard },
+  { id: 'kasir', label: 'Kasir', title: 'Kasir / Transaksi Penjualan', icon: ShoppingCart },
+  { id: 'stok-masuk', label: 'Stok Masuk', title: 'Stok Masuk (Pembelian / PO)', icon: PackagePlus },
+  { id: 'katalog', label: 'Katalog', title: 'Katalog & Multi-Satuan', icon: Package },
+  { id: 'kartu-stok', label: 'Kartu Stok', title: 'Kartu Stok & Batch', icon: ClipboardList },
 ];
 
-const ROLE_OPTIONS: readonly { id: UserRole; dbRole: DbRole; label: string }[] = [
-  { id: 'ADMIN', dbRole: 'pemilik', label: 'Pemilik' },
-  { id: 'KASIR', dbRole: 'kasir', label: 'Kasir' },
-  { id: 'GUDANG', dbRole: 'gudang', label: 'Gudang' },
+const ROLE_OPTIONS: readonly { id: UserRole; dbRole: DbRole; label: string; initial: string }[] = [
+  { id: 'ADMIN', dbRole: 'pemilik', label: 'Pemilik', initial: 'P' },
+  { id: 'KASIR', dbRole: 'kasir', label: 'Kasir', initial: 'K' },
+  { id: 'GUDANG', dbRole: 'gudang', label: 'Gudang', initial: 'G' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -86,12 +76,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isWideDesktop = useMediaQuery('(min-width: 1280px)');
   const [confirmReset, setConfirmReset] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [backupOpen, setBackupOpen] = useState(false);
-  const [healthOpen, setHealthOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const sidebarProfileRef = useRef<HTMLDivElement>(null);
+  const mobileProfileRef = useRef<HTMLDivElement>(null);
   const firstRender = useRef(true);
+
   const current = NAV_ITEMS.find((item) => item.id === view) ?? NAV_ITEMS[0];
+  const currentRoleOption = ROLE_OPTIONS.find((opt) => opt.id === role) ?? ROLE_OPTIONS[0];
   const progress = useMemo(() => evaluateJudgeGuideProgress(state, session), [state, session]);
 
   const visibleNavItems = useMemo(
@@ -99,13 +93,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     [permissions.allowedViews],
   );
 
-  // Auto-collapse sidebar di Kasir atau Tablet (<1280px) agar ruang panel checkout lega tanpa terpotong.
-  const sidebarCollapsed = manualCollapsed ?? (!isWideDesktop || view === 'kasir');
-
-  useEffect(() => {
-    // Reset override manual saat masuk/keluar halaman Kasir agar auto-collapse bekerja konsisten.
-    setManualCollapsed(null);
-  }, [view]);
+  // Pada layar desktop lebar (>= 1280px), sidebar tetap stabil terbuka termasuk saat membuka Kasir.
+  // Pengguna tetap bisa ciutkan/lebarkan secara manual lewat tombol toggle.
+  const sidebarCollapsed = manualCollapsed ?? !isWideDesktop;
 
   useEffect(() => {
     document.title = `${current?.title ?? 'LajuStok'} — LajuStok`;
@@ -116,6 +106,32 @@ export function AppShell({ children }: { children: ReactNode }) {
     mainRef.current?.focus();
   }, [current]);
 
+  // Tutup popover profil saat klik di luar atau tekan Escape.
+  useEffect(() => {
+    if (!profileMenuOpen) {
+      return;
+    }
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target as Node;
+      const inSidebar = sidebarProfileRef.current?.contains(target) ?? false;
+      const inMobile = mobileProfileRef.current?.contains(target) ?? false;
+      if (!inSidebar && !inMobile) {
+        setProfileMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [profileMenuOpen]);
+
   function handleReset() {
     resetDemo();
     setConfirmReset(false);
@@ -123,6 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   function handleRoleChange(nextRole: UserRole) {
+    setProfileMenuOpen(false);
     if (nextRole === role) {
       return;
     }
@@ -135,6 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   async function handleCloudAccountSwitch(nextRole: UserRole, nextDbRole: DbRole) {
+    setProfileMenuOpen(false);
     if (nextRole === role || isSwitchingAccount) {
       return;
     }
@@ -147,7 +165,109 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!nextPerm.allowedViews.includes(view)) {
       navigate(nextPerm.defaultView);
     }
-    notify('success', `Login JWT berhasil · Akun ${nextPerm.label} aktif (RLS terverifikasi).`);
+    notify('success', `Beralih ke akun ${nextPerm.label}.`);
+  }
+
+  function renderProfilePopover(placement: 'sidebar' | 'mobile') {
+    const canSwitchRole = !isRoleLockedByAuth || cloudDemoSwitchEnabled;
+    const positionClass =
+      placement === 'sidebar'
+        ? sidebarCollapsed
+          ? 'bottom-0 left-full ml-2 w-60'
+          : 'bottom-full left-0 mb-2 w-full min-w-[14rem]'
+        : 'right-0 top-full mt-2 w-60';
+
+    return (
+      <div
+        role="dialog"
+        aria-label="Menu akun dan peran"
+        className={`absolute z-50 rounded-2xl border border-white/[0.12] bg-[#131726] p-2 shadow-2xl ${positionClass}`}
+      >
+        {isRoleLockedByAuth && user ? (
+          <div className="mb-1.5 border-b border-white/[0.08] px-2.5 pb-2 pt-1">
+            <p className="truncate text-xs font-semibold text-white" title={user.email}>
+              {user.email}
+            </p>
+            <p className="mt-0.5 text-[11px] text-emerald-300">
+              Online · Supabase RLS ({permissions.label})
+            </p>
+          </div>
+        ) : (
+          <div className="mb-1.5 border-b border-white/[0.08] px-2.5 pb-2 pt-1">
+            <p className="text-xs font-semibold text-white">{permissions.label}</p>
+            <p className="mt-0.5 text-[11px] text-slate-300">Mode Sandbox Lokal</p>
+          </div>
+        )}
+
+        {canSwitchRole ? (
+          <div className="mb-1.5">
+            <p className="px-2.5 py-1 text-[11px] font-medium text-slate-400">
+              Ganti Peran Demo
+            </p>
+            <div role="group" aria-label="Ganti peran demo" className="flex flex-col gap-0.5">
+              {ROLE_OPTIONS.map((opt) => {
+                const active = role === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isSwitchingAccount}
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (isRoleLockedByAuth && cloudDemoSwitchEnabled) {
+                        void handleCloudAccountSwitch(opt.id, opt.dbRole);
+                      } else {
+                        handleRoleChange(opt.id);
+                      }
+                    }}
+                    className={`flex min-h-9 w-full items-center justify-between rounded-xl px-2.5 text-left text-xs font-medium transition-colors disabled:opacity-60 ${
+                      active
+                        ? 'bg-indigo-500/24 text-white'
+                        : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {active ? <Check aria-hidden="true" className="size-3.5 text-indigo-300" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex flex-col gap-0.5 border-t border-white/[0.08] pt-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setProfileMenuOpen(false);
+              if (isRoleLockedByAuth) {
+                openLoginPreview();
+              } else {
+                exitLocalSandboxToLogin();
+              }
+            }}
+            className="flex min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+          >
+            <KeyRound aria-hidden="true" className="size-3.5 text-indigo-300" />
+            Login / Daftar Akun Lain
+          </button>
+
+          {isRoleLockedByAuth && user ? (
+            <button
+              type="button"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                void signOut();
+              }}
+              className="flex min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/15 hover:text-white"
+            >
+              <LogOut aria-hidden="true" className="size-3.5" />
+              Keluar
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
   }
 
   const mobileGridCols =
@@ -156,6 +276,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       : visibleNavItems.length === 4
         ? 'grid-cols-4'
         : 'grid-cols-5';
+
+  const statusText =
+    storageMode === 'supabase'
+      ? isCloudSyncing
+        ? 'Sinkron…'
+        : 'Online'
+      : 'Lokal';
 
   return (
     <div
@@ -172,7 +299,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Lewati ke konten utama
       </a>
 
-      <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-white/[0.08] bg-[#131726]/82 p-3.5 backdrop-blur-xl md:flex">
+      <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-white/[0.08] bg-[#131726]/86 p-3.5 backdrop-blur-xl md:flex">
         <div className={`mb-5 flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'}`}>
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-[0_6px_18px_-4px_rgb(99_102_241/0.65)]">
@@ -181,7 +308,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {!sidebarCollapsed ? (
               <div className="min-w-0">
                 <p className="truncate text-base font-bold tracking-tight text-white">LajuStok</p>
-                <p className="text-[11px] font-medium text-indigo-300">FEFO Enterprise</p>
+                <p className="truncate text-[11px] font-medium text-indigo-300">Kasir &amp; Stok FEFO</p>
               </div>
             ) : null}
           </div>
@@ -190,6 +317,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setManualCollapsed(true)}
               aria-label="Ciutkan sidebar"
+              title="Ciutkan sidebar"
               className="inline-flex size-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-white"
             >
               <PanelLeftClose aria-hidden="true" className="size-4" />
@@ -202,6 +330,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setManualCollapsed(false)}
             aria-label="Lebarkan sidebar"
+            title="Lebarkan sidebar"
             className="mx-auto mb-3 inline-flex size-9 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-white"
           >
             <PanelLeftOpen aria-hidden="true" className="size-4" />
@@ -237,203 +366,93 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-auto flex flex-col gap-1.5 border-t border-white/[0.08] pt-3">
-          {!sidebarCollapsed ? (
-            isRoleLockedByAuth && user ? (
-              <div className="mb-1 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.07] p-2.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
-                    <Cloud aria-hidden="true" className="size-3.5 text-emerald-300" />
-                    Cloud Sync · Supabase RLS
-                  </span>
-                  <Badge tone="success">{permissions.label}</Badge>
-                </div>
-                <p className="mt-1 truncate text-xs font-medium text-white" title={user.email}>
-                  {user.email}
-                </p>
-
-                {cloudDemoSwitchEnabled ? (
-                  <div className="mt-2 border-t border-white/10 pt-2">
-                    <p className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-slate-300">
-                      <span>Ganti Akun Cloud (JWT)</span>
-                      {isSwitchingAccount ? (
-                        <Loader2 aria-hidden="true" className="size-3 animate-spin text-emerald-300" />
-                      ) : null}
-                    </p>
-                    <div role="group" aria-label="Ganti akun demo Cloud Supabase" className="grid grid-cols-3 gap-1">
-                      {ROLE_OPTIONS.map((opt) => {
-                        const active = role === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={isSwitchingAccount}
-                            aria-pressed={active}
-                            onClick={() => void handleCloudAccountSwitch(opt.id, opt.dbRole)}
-                            className={`rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-60 ${
-                              active
-                                ? 'border border-emerald-400/45 bg-emerald-500/25 text-white'
-                                : 'border border-transparent bg-white/[0.04] text-slate-200 hover:bg-white/[0.1] hover:text-white'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="mt-2 flex flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={openLoginPreview}
-                    className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-400/25 bg-indigo-500/12 px-2 text-[11px] font-medium text-indigo-100 transition-colors hover:bg-indigo-500/22"
-                  >
-                    <KeyRound aria-hidden="true" className="size-3" />
-                    Login / Daftar Akun Lain
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void signOut()}
-                    className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/[0.1] hover:text-white"
-                  >
-                    <LogOut aria-hidden="true" className="size-3" />
-                    Keluar / Login Manual
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="mb-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2">
-                <div className="mb-1.5 flex items-center justify-between gap-1 px-1">
-                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-300">
-                    <UserCheck aria-hidden="true" className="size-3.5 text-indigo-300" />
-                    Sandbox RBAC
-                  </p>
-                  <button
-                    type="button"
-                    onClick={exitLocalSandboxToLogin}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-indigo-200 transition-colors hover:bg-indigo-500/20 hover:text-white"
-                  >
-                    <KeyRound aria-hidden="true" className="size-3" />
-                    Login Cloud
-                  </button>
-                </div>
-                <div role="group" aria-label="Pilih peran pengguna" className="grid grid-cols-3 gap-1">
-                  {ROLE_OPTIONS.map((opt) => {
-                    const active = role === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => handleRoleChange(opt.id)}
-                        className={`rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors ${
-                          active
-                            ? 'border border-indigo-400/40 bg-indigo-500/30 text-white shadow-xs'
-                            : 'border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )
-          ) : null}
-
+        <div className="mt-auto flex flex-col gap-2 border-t border-white/[0.08] pt-3">
           <button
             type="button"
-            onClick={() => setHealthOpen(true)}
-            aria-label={sidebarCollapsed ? 'System Health dan Audit' : undefined}
-            title={sidebarCollapsed ? 'System Health & Audit' : undefined}
+            onClick={() => setSettingsOpen(true)}
+            aria-label={sidebarCollapsed ? 'Pengaturan' : undefined}
+            title={sidebarCollapsed ? 'Pengaturan' : undefined}
             className={`flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white ${
               sidebarCollapsed ? 'justify-center px-0' : ''
             }`}
           >
-            <Activity aria-hidden="true" className="size-4 shrink-0 text-emerald-400" />
-            {!sidebarCollapsed ? <span className="truncate">System Health</span> : null}
+            <Settings aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
+            {!sidebarCollapsed ? <span className="truncate">Pengaturan</span> : null}
           </button>
 
-          {permissions.canAccessBackup ? (
+          {/* Kartu Profil Ringkas + Popover Akun & Peran */}
+          <div ref={sidebarProfileRef} className="relative">
             <button
               type="button"
-              onClick={() => setBackupOpen(true)}
-              aria-label={sidebarCollapsed ? 'Data & Backup' : undefined}
-              title={sidebarCollapsed ? 'Data & Backup' : undefined}
-              className={`flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white ${
-                sidebarCollapsed ? 'justify-center px-0' : ''
+              onClick={() => setProfileMenuOpen((open) => !open)}
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="dialog"
+              aria-label={`Profil aktif: ${permissions.label}, status ${statusText}`}
+              title={sidebarCollapsed ? `${permissions.label} · ${statusText}` : undefined}
+              className={`flex min-h-12 w-full items-center gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] transition-colors hover:border-white/[0.16] hover:bg-white/[0.06] ${
+                sidebarCollapsed ? 'justify-center p-1.5' : 'px-2.5 py-2'
               }`}
             >
-              <Database aria-hidden="true" className="size-4 shrink-0" />
-              {!sidebarCollapsed ? <span className="truncate">Data & Backup</span> : null}
+              <span
+                aria-hidden="true"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/25 text-xs font-bold text-indigo-100 ring-1 ring-indigo-400/35"
+              >
+                {isSwitchingAccount ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  currentRoleOption?.initial ?? 'P'
+                )}
+              </span>
+              {!sidebarCollapsed ? (
+                <>
+                  <div className="min-w-0 flex-1 text-left">
+                    <p className="truncate text-xs font-semibold leading-tight text-white">
+                      {permissions.label}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-tight text-slate-300">
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 shrink-0 rounded-full ${
+                          storageMode === 'supabase' ? 'bg-emerald-400' : 'bg-cyan-400'
+                        }`}
+                      />
+                      <span>{statusText}</span>
+                    </p>
+                  </div>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`size-4 shrink-0 text-slate-400 transition-transform ${
+                      profileMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </>
+              ) : null}
             </button>
-          ) : null}
 
-          {!sidebarCollapsed ? (
-            <p className="px-2 pt-1 text-[11px] leading-relaxed text-slate-300">
-              {storageMode === 'supabase'
-                ? 'Cloud Produksi: tersinkron ke PostgreSQL dengan proteksi RLS.'
-                : 'Mode Sandbox Lokal: tersimpan di browser, siap upgrade ke Cloud RLS.'}
-            </p>
-          ) : null}
+            {profileMenuOpen ? renderProfilePopover('sidebar') : null}
+          </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="no-print sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E17]/95">
-          <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 sm:flex-nowrap lg:gap-3 lg:px-6">
-            <div className="w-full min-w-0 sm:w-auto sm:flex-1">
-              <nav aria-label="Breadcrumb" className="mb-0.5 hidden items-center gap-1 text-[11px] text-slate-300 sm:flex">
-                <span>LajuStok</span>
-                <ChevronRight aria-hidden="true" className="size-3" />
-                <span>{current?.section}</span>
-                <ChevronRight aria-hidden="true" className="size-3" />
-                <span className="text-indigo-200">{current?.label}</span>
-              </nav>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-base font-bold text-white lg:text-lg">{current?.title}</h1>
-                <Badge tone={role === 'ADMIN' ? 'brand' : role === 'KASIR' ? 'success' : 'warning'}>
-                  {permissions.displayMode}
-                </Badge>
-                {storageMode === 'supabase' ? (
-                  <Badge tone="success">
-                    <Cloud aria-hidden="true" className="mr-1 size-3.5" />
-                    {isCloudSyncing ? 'Menyinkronkan…' : 'Cloud RLS Aktif'}
-                  </Badge>
-                ) : (
-                  <Badge tone="neutral">
-                    <HardDrive aria-hidden="true" className="mr-1 size-3.5" />
-                    Mode Sandbox Lokal
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-300">
-                Tanggal referensi demo: <span className="font-medium text-white">{formatDateID(state.referenceDate)}</span>
-              </p>
-            </div>
+        <header className="no-print sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E17]/95 backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap lg:gap-4 lg:px-6">
+            <h1 className="min-w-[9rem] flex-1 truncate text-base font-bold tracking-tight text-white lg:text-lg">
+              {current?.title}
+            </h1>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 compact
                 onClick={() => setGuideOpen(true)}
                 aria-label={`Panduan Uji 60 Detik, progres ${progress.completedCount} dari ${progress.totalCount}`}
               >
                 <ListChecks aria-hidden="true" className="size-4 text-cyan-300" />
-                <span className="hidden md:inline">Uji 60 Detik</span>
+                <span className="hidden md:inline">Panduan Uji 60 Detik</span>
                 <span className="rounded-md bg-indigo-500/25 px-1.5 py-0.5 text-xs font-semibold text-indigo-100 ring-1 ring-indigo-400/35">
                   {progress.completedCount}/{progress.totalCount}
                 </span>
               </Button>
-
-              {permissions.canAccessBackup ? (
-                <span className="inline-flex md:hidden">
-                  <Button compact onClick={() => setBackupOpen(true)} aria-label="Data dan Backup">
-                    <Database aria-hidden="true" className="size-4" />
-                  </Button>
-                </span>
-              ) : null}
 
               {view !== 'kasir' && permissions.allowedViews.includes('kasir') ? (
                 <Button variant="primary" compact onClick={() => navigate('kasir')}>
@@ -442,91 +461,34 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Button>
               ) : null}
 
-              {permissions.canResetDemo ? (
-                <Button compact onClick={() => setConfirmReset(true)}>
-                  <RotateCcw aria-hidden="true" className="size-4" />
-                  <span className="hidden sm:inline">Reset Demo</span>
-                  <span className="sm:hidden">Reset</span>
+              {/* Tombol Pengaturan & Profil Ringkas khusus Mobile (< 768px) */}
+              <div className="flex items-center gap-1.5 md:hidden">
+                <Button compact onClick={() => setSettingsOpen(true)} aria-label="Pengaturan">
+                  <Settings aria-hidden="true" className="size-4" />
                 </Button>
-              ) : null}
-            </div>
-          </div>
 
-          {/* Bar Akun Terautentikasi / Switcher Peran khusus Mobile (< 768px) */}
-          <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0F1322] px-4 py-2 md:hidden">
-            {isRoleLockedByAuth && user ? (
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                {cloudDemoSwitchEnabled ? (
-                  <div role="group" aria-label="Ganti akun demo Cloud Supabase" className="grid flex-1 grid-cols-3 gap-1">
-                    {ROLE_OPTIONS.map((opt) => {
-                      const active = role === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          disabled={isSwitchingAccount}
-                          aria-pressed={active}
-                          onClick={() => void handleCloudAccountSwitch(opt.id, opt.dbRole)}
-                          className={`min-h-11 rounded-xl px-2 text-xs font-medium transition-colors disabled:opacity-60 ${
-                            active
-                              ? 'bg-emerald-500/30 text-white ring-1 ring-emerald-400/50'
-                              : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-emerald-200">{user.email}</p>
-                    <p className="text-[11px] text-slate-300">Peran RLS: {permissions.label}</p>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  aria-label="Keluar atau Login Manual"
-                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3 text-xs font-medium text-white"
-                >
-                  <LogOut aria-hidden="true" className="size-3.5" />
-                  Keluar
-                </button>
-              </div>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={exitLocalSandboxToLogin}
-                  aria-label="Buka layar Login Cloud Supabase"
-                  className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-indigo-400/30 bg-indigo-500/12 px-2.5 text-xs font-semibold text-indigo-100 transition-colors hover:bg-indigo-500/22"
-                >
-                  <KeyRound aria-hidden="true" className="size-3.5 text-indigo-300" />
-                  <span>Cloud</span>
-                </button>
-                <div role="group" aria-label="Simulasi peran pengguna" className="grid grid-cols-3 gap-1">
-                  {ROLE_OPTIONS.map((opt) => {
-                    const active = role === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => handleRoleChange(opt.id)}
-                        className={`min-h-11 rounded-xl px-2 text-xs font-medium transition-colors ${
-                          active
-                            ? 'bg-indigo-500/35 text-white ring-1 ring-indigo-400/50'
-                            : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
+                <div ref={mobileProfileRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setProfileMenuOpen((open) => !open)}
+                    aria-expanded={profileMenuOpen}
+                    aria-haspopup="dialog"
+                    aria-label={`Menu profil ${permissions.label} (${statusText})`}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/[0.1]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 rounded-full ${
+                        storageMode === 'supabase' ? 'bg-emerald-400' : 'bg-cyan-400'
+                      }`}
+                    />
+                    <span>{permissions.label}</span>
+                    <ChevronDown aria-hidden="true" className="size-3.5 text-slate-300" />
+                  </button>
+                  {profileMenuOpen ? renderProfilePopover('mobile') : null}
                 </div>
-              </>
-            )}
+              </div>
+            </div>
           </div>
         </header>
 
@@ -589,15 +551,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Suspense>
       ) : null}
 
-      {backupOpen && permissions.canAccessBackup ? (
+      {settingsOpen ? (
         <Suspense fallback={null}>
-          <DataBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
-        </Suspense>
-      ) : null}
-
-      {healthOpen ? (
-        <Suspense fallback={null}>
-          <SystemHealthModal open={healthOpen} onClose={() => setHealthOpen(false)} />
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            onRequestReset={() => setConfirmReset(true)}
+          />
         </Suspense>
       ) : null}
     </div>

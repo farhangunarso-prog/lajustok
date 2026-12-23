@@ -169,18 +169,22 @@ export function StockIn() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-slate-400">
-          Penerimaan barang baru menciptakan batch aktif dan entri <code>PO_MASUK</code> di kartu stok.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5 text-xs text-slate-300">
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <li className="font-medium text-slate-100">1. Pilih Produk</li>
+          <li aria-hidden="true" className="text-slate-500">→</li>
+          <li className="font-medium text-slate-100">2. Isi Jumlah, Satuan &amp; Kedaluwarsa</li>
+          <li aria-hidden="true" className="text-slate-500">→</li>
+          <li className="font-medium text-slate-100">3. Simpan Stok</li>
+        </ol>
         <div className="flex flex-wrap items-center gap-2">
           <Button compact onClick={() => setSupplierModalOpen(true)}>
             <Building2 aria-hidden="true" className="size-4" />
             Tambah Supplier
           </Button>
           <Button compact onClick={() => setDraftPoOpen(true)}>
-            <FileSpreadsheet aria-hidden="true" className="size-4" />
-            Draf PO Otomatis ({formatInteger(metrics.lowStockProductCount)} SKU &lt; ROP)
+            <FileSpreadsheet aria-hidden="true" className="size-4 text-indigo-300" />
+            Draf PO ({formatInteger(metrics.lowStockProductCount)} menipis)
           </Button>
         </div>
       </div>
