@@ -41,14 +41,29 @@ export function isValidIsoDate(value: string): boolean {
   );
 }
 
+const jakartaIsoFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 /**
- * Menghasilkan tanggal ISO lokal (`YYYY-MM-DD`) tanpa bug pergeseran timezone UTC.
+ * Menghasilkan tanggal ISO lokal zona waktu `Asia/Jakarta` (`YYYY-MM-DD`)
+ * agar seluruh perangkat (laptop, HP, CI) sepakat pada tanggal operasional WIB.
  */
 export function toLocalIsoDate(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const parts = jakartaIsoFormatter.formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  if (year && month && day) {
+    return `${year}-${month}-${day}`;
+  }
+  const fallbackYear = date.getFullYear();
+  const fallbackMonth = String(date.getMonth() + 1).padStart(2, '0');
+  const fallbackDay = String(date.getDate()).padStart(2, '0');
+  return `${fallbackYear}-${fallbackMonth}-${fallbackDay}`;
 }
 
 export function addDaysIso(isoDate: string, days: number): string {

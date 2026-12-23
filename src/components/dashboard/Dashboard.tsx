@@ -263,15 +263,13 @@ export function Dashboard() {
       ? Math.round(((activeProducts - metrics.lowStockProductCount) / activeProducts) * 100)
       : 100;
 
-  const { sellableBatchCount, totalStockValue, categoryComposition } = useMemo(() => {
+  const { sellableBatchCount, categoryComposition } = useMemo(() => {
     let count = 0;
-    let value = 0;
     const catMap = new Map<string, { value: number; skus: Set<string> }>();
     for (const batch of state.batches) {
       if (isBatchSellable(batch, state.referenceDate)) {
         count += 1;
         const batchVal = batch.remainingBaseQty * batch.unitCost;
-        value += batchVal;
         const prod = productById.get(batch.productId);
         const cat = prod?.category ?? 'Lainnya';
         const entry = catMap.get(cat) ?? { value: 0, skus: new Set<string>() };
@@ -285,8 +283,10 @@ export function Dashboard() {
       value: info.value,
       skuCount: info.skus.size,
     }));
-    return { sellableBatchCount: count, totalStockValue: value, categoryComposition: slices };
+    return { sellableBatchCount: count, categoryComposition: slices };
   }, [state.batches, state.referenceDate, productById]);
+  // Single source of truth: selalu selaras dengan computeMetrics() & BI Copilot
+  const totalStockValue = metrics.totalInventoryValue;
 
   const recentLedger = useMemo(
     () =>

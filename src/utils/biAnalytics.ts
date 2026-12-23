@@ -1,6 +1,6 @@
 import type { InventoryState } from '../types/inventory.ts';
 import { addDaysIso, diffDaysIso } from './format.ts';
-import { computeMetrics, getExpiredBatches, isBatchSellable } from './inventoryEngine.ts';
+import { computeMetrics, getExpiredBatches } from './inventoryEngine.ts';
 import { getFefoPromoSuggestions } from './phase3Helpers.ts';
 import { computePeriodKpiSummary } from './presentation.ts';
 
@@ -65,6 +65,7 @@ export interface BiProductPerformance {
   readonly cogs: number;
   readonly grossProfit: number;
   readonly marginPct: number | null;
+  readonly availableStock: number;
 }
 
 export interface BiCategoryPerformance {
@@ -110,7 +111,11 @@ export interface BiContextSnapshot {
     readonly totalExpiringSoonRisk: number;
   };
   readonly sales: {
+    /** Alias default ranking berdasarkan omzet bersih (`topProductsByRevenue`). */
     readonly topProducts: readonly BiProductPerformance[];
+    readonly topProductsByRevenue: readonly BiProductPerformance[];
+    readonly topProductsByQty: readonly BiProductPerformance[];
+    readonly topProductsByGrossProfit: readonly BiProductPerformance[];
     readonly slowProducts: readonly BiProductPerformance[];
     readonly categoryBreakdown: readonly BiCategoryPerformance[];
     readonly paymentMix: readonly { readonly method: string; readonly count: number }[];
@@ -265,13 +270,8 @@ export function buildBiContextSnapshot(
     (sum, g) => sum + g.totalEstimatedCost,
     0,
   );
-  const totalInventoryValue = state.batches.reduce(
-    (sum, batch) =>
-      isBatchSellable(batch, referenceDate)
-        ? sum + batch.remainingBaseQty * batch.unitCost
-        : sum,
-    0,
-  );
+  // Single source of truth: nilai persediaan layak jual berasal dari computeMetrics()
+  const totalInventoryValue = metrics.totalInventoryValue;
 
   // Expiry intelligence
   const expiredRaw = getExpiredBatches(state, referenceDate);
@@ -316,6 +316,7 @@ export function buildBiContextSnapshot(
   const perfList: BiProductPerformance[] = activeProducts.map((p) => {
     const agg = prodAgg.get(p.id) ?? { qtySold: 0, netRevenue: 0, cogs: 0 };
     const gp = agg.netRevenue - agg.cogs;
+    const availableStock = metrics.byProduct.get(p.id)?.availableStock ?? 0;
     return {
       productId: p.id,
       sku: p.sku,
@@ -327,13 +328,37 @@ export function buildBiContextSnapshot(
       cogs: agg.cogs,
       grossProfit: gp,
       marginPct: agg.netRevenue > 0 ? (gp / agg.netRevenue) * 100 : null,
+      availableStock,
     };
   });
 
-  const topProducts = perfList
-    .filter((p) => p.netRevenue > 0 || p.qtySold > 0)
-    .toSorted((a, b) => b.netRevenue - a.netRevenue || b.qtySold - a.qtySold)
+  const soldProducts = perfList.filter((p) => p.netRevenue > 0 || p.qtySold > 0);
+  const topProductsByRevenue = soldProducts
+    .toSorted(
+      (a, b) =>
+        b.netRevenue - a.netRevenue ||
+        b.qtySold - a.qtySold ||
+        a.name.localeCompare(b.name, 'id-ID'),
+    )
     .slice(0, 5);
+  const topProductsByQty = soldProducts
+    .toSorted(
+      (a, b) =>
+        b.qtySold - a.qtySold ||
+        b.netRevenue - a.netRevenue ||
+        a.name.localeCompare(b.name, 'id-ID'),
+    )
+    .slice(0, 5);
+  const topProductsByGrossProfit = soldProducts
+    .toSorted(
+      (a, b) =>
+        b.grossProfit - a.grossProfit ||
+        b.netRevenue - a.netRevenue ||
+        a.name.localeCompare(b.name, 'id-ID'),
+    )
+    .slice(0, 5);
+  // Default ranking: omzet bersih (`topProductsByRevenue`)
+  const topProducts = topProductsByRevenue;
 
   const slowProducts = perfList
     .filter((p) => p.qtySold === 0)
@@ -476,6 +501,9 @@ export function buildBiContextSnapshot(
     },
     sales: {
       topProducts,
+      topProductsByRevenue,
+      topProductsByQty,
+      topProductsByGrossProfit,
       slowProducts,
       categoryBreakdown,
       paymentMix,

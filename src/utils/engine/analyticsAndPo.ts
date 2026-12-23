@@ -34,6 +34,7 @@ export function computeMetrics(
   const latestUnitCostMap = new Map<string, number>();
 
   let totalAvailableUnits = 0;
+  let totalInventoryValue = 0;
   let totalAtRiskValue = 0;
   let expiringSoonBatchCount = 0;
   let expiredBatchCount = 0;
@@ -47,6 +48,7 @@ export function computeMetrics(
         (availableMap.get(batch.productId) ?? 0) + batch.remainingBaseQty,
       );
       totalAvailableUnits += batch.remainingBaseQty;
+      totalInventoryValue += batch.remainingBaseQty * batch.unitCost;
 
       const daysLeft = diffDaysIso(referenceDate, batch.expiryDate);
       if (daysLeft >= 0 && daysLeft <= EXPIRING_SOON_DEFAULT_DAYS) {
@@ -172,6 +174,7 @@ export function computeMetrics(
     totalCogs,
     grossProfit,
     totalAvailableUnits,
+    totalInventoryValue,
     atRiskValue: totalAtRiskValue,
     expiringSoonBatchCount,
     expiredBatchCount,

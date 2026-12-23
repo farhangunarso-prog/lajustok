@@ -72,8 +72,8 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 
-  --animate-page-enter: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-stagger-in: stagger-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-page-enter: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-stagger-in: stagger-in 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   --animate-dialog-in: dialog-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-drawer-right: drawer-right-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
   --animate-drawer-left: drawer-left-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
@@ -89,7 +89,7 @@
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: none;
     }
   }
 
@@ -100,7 +100,7 @@
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: none;
     }
   }
 

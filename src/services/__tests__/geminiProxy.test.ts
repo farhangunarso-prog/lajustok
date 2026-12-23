@@ -394,4 +394,72 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       'INVALID_MODEL_RESPONSE',
     );
   });
+
+  it('Stage 2: proxy membersihkan nama field internal & mengirim instruksi tanggal/ranking eksplisit ke Gemini', async () => {
+    let capturedSystemText = '';
+    const res = await handleBiCopilotRequest(
+      makeProxyRequest({
+        query: 'Berapa risiko kedaluwarsa 30 hari?',
+        context: {
+          timezone: 'Asia/Jakarta',
+          referenceDate: '2026-12-23',
+          referenceDateLabel: '23 Des 2026',
+          periodDays: 30,
+          periodRangeLabel: '24 Nov 2026 – 23 Des 2026',
+          defaultRankingMetric: 'revenue',
+          requestedRankingMetric: 'revenue',
+        },
+      }),
+      { GEMINI_API_KEY: 'TEST_SECRET_NEVER_LEAK', GEMINI_MODEL: 'gemini-test-model' },
+      async (_url, init) => {
+        const parsedReq = JSON.parse(String(init?.body)) as {
+          systemInstruction?: { parts?: { text?: string }[] };
+        };
+        capturedSystemText = parsedReq.systemInstruction?.parts?.[0]?.text ?? '';
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        headline: 'Risiko expiringSoon',
+                        summary:
+                          'Terdapat 4 batch segera kedaluwarsa (expiringSoon) dengan nilai berisiko (atRiskValue) Rp2.107.000; prevRevenue dan prevGrossProfit bernilai Rp0.',
+                        recommendations: ['Tindak lanjuti lowStockTop segera.'],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(capturedSystemText).toContain('Asia/Jakarta');
+    expect(capturedSystemText).toContain('referenceDateLabel');
+    expect(capturedSystemText).toContain('topProductsByRevenue');
+    expect(capturedSystemText).toContain('topProductsByQty');
+    expect(capturedSystemText).toContain('topProductsByGrossProfit');
+
+    const json = (await res.json()) as {
+      headline: string;
+      summary: string;
+      recommendations: string[];
+    };
+    expect(json.headline).not.toContain('expiringSoon');
+    expect(json.summary).not.toContain('expiringSoon');
+    expect(json.summary).not.toContain('atRiskValue');
+    expect(json.summary).not.toContain('prevRevenue');
+    expect(json.summary).not.toContain('prevGrossProfit');
+    expect(json.summary).toContain('Rp2.107.000');
+    expect(json.recommendations[0]).not.toContain('lowStockTop');
+    expect(json.recommendations[0]).toContain('daftar produk stok menipis');
+  });
 });

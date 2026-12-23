@@ -823,7 +823,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <div
                       role="dialog"
                       aria-label="Peringatan persediaan dan FEFO"
-                      className="animate-popover-in absolute left-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-1.5rem))] origin-top-left rounded-2xl border border-border bg-white p-3 text-ink shadow-[0_20px_48px_-14px_rgb(23_20_50/0.24)] sm:left-auto sm:right-0 sm:origin-top-right"
+                      className="animate-popover-in fixed inset-x-3 top-28 z-50 w-auto max-h-[calc(100dvh-8.5rem)] origin-top overflow-y-auto rounded-2xl border border-border bg-white p-3 text-ink shadow-[0_20px_48px_-14px_rgb(23_20_50/0.24)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 sm:max-h-[70dvh] sm:origin-top-right"
                     >
                       <div className="mb-2 flex items-center justify-between border-b border-[#EFEFF6] pb-2">
                         <p className="text-xs font-bold text-ink">Peringatan Operasional</p>
@@ -1205,8 +1205,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-expanded={copilotOpen}
         aria-haspopup="dialog"
         title="Tanya BI Copilot"
-        className={`no-print fixed right-4 z-40 inline-flex size-14.5 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-sidebar text-accent shadow-[0_12px_32px_-8px_rgb(23_20_50/0.45)] ring-2 ring-accent/25 transition-[transform,background-color,box-shadow] duration-150 hover:scale-105 hover:bg-[#2B265C] hover:shadow-[0_16px_36px_-8px_rgb(23_20_50/0.55)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:bottom-6 md:right-6 ${
-          view === 'kasir' ? 'bottom-36 lg:bottom-6' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+        className={`no-print fixed right-4 z-40 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-sidebar text-accent shadow-[0_12px_32px_-8px_rgb(23_20_50/0.45)] ring-2 ring-accent/25 transition-[transform,background-color,box-shadow] duration-150 hover:scale-105 hover:bg-[#2B265C] hover:shadow-[0_16px_36px_-8px_rgb(23_20_50/0.55)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:size-14.5 md:right-6 ${
+          view === 'kasir'
+            ? 'bottom-[calc(9.25rem+env(safe-area-inset-bottom))] md:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6'
+            : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6'
         }`}
       >
         {copilotOpen ? (

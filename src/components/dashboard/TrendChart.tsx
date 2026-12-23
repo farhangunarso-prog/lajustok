@@ -288,6 +288,14 @@ export function TrendChart({
                 />
               ))}
             </div>
+
+            {totalRev === 0 && txCount === 0 ? (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-3">
+                <p className="rounded-xl border border-dashed border-[#D8D6E6] bg-white/95 px-3.5 py-2 text-center text-xs font-medium text-[#5B5B73] shadow-xs">
+                  Belum ada penjualan pada periode {points.length} hari ini.
+                </p>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -299,7 +307,9 @@ export function TrendChart({
               const isLast = index === points.length - 1;
               const isFirst = index === 0;
               const showLabel =
-                (index % tickStep === 0 && points.length - 1 - index >= Math.min(3, tickStep)) || isLast;
+                (index % tickStep === 0 &&
+                  points.length - 1 - index >= Math.max(tickStep, 4)) ||
+                isLast;
               if (!showLabel) {
                 return null;
               }
