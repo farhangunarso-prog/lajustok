@@ -22,6 +22,56 @@ export function padSeq(seq: number, width = 4): string {
   return String(seq).padStart(width, '0');
 }
 
+let fallbackIdCounter = 0;
+let deterministicIdSeq: Map<string, number> | null = null;
+
+/**
+ * Hanya digunakan oleh `createSeedState()` agar data demo awal & `resetDemoState()`
+ * tetap 100% deterministik, sementara seluruh operasi runtime memakai UUID unik (DEF-007).
+ */
+export function withDeterministicIds<T>(fn: () => T): T {
+  const prev = deterministicIdSeq;
+  deterministicIdSeq = new Map<string, number>();
+  try {
+    return fn();
+  } finally {
+    deterministicIdSeq = prev;
+  }
+}
+
+/**
+ * Menghasilkan ID unik bebas tabrakan lintas perangkat/sesi konkuren (DEF-007).
+ */
+export function createUniqueId(prefix: string): string {
+  if (deterministicIdSeq) {
+    const next = (deterministicIdSeq.get(`id:${prefix}`) ?? 0) + 1;
+    deterministicIdSeq.set(`id:${prefix}`, next);
+    return `${prefix}-${padSeq(next, prefix === 'ldg' ? 5 : 4)}`;
+  }
+  const token =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${(fallbackIdCounter += 1).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${token}`;
+}
+
+/**
+ * Menghasilkan kode dokumen unik aman konkuren, mis. `INV-20261223-A1B2C3D4` (DEF-007).
+ */
+export function createUniqueDocCode(docPrefix: string, businessDate: string): string {
+  const datePart = businessDate.replaceAll('-', '');
+  if (deterministicIdSeq) {
+    const next = (deterministicIdSeq.get(`doc:${docPrefix}`) ?? 0) + 1;
+    deterministicIdSeq.set(`doc:${docPrefix}`, next);
+    return `${docPrefix}-${datePart}-${padSeq(next, 3)}`;
+  }
+  const suffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().slice(0, 8).toUpperCase()
+      : `${Date.now().toString(36).slice(-4)}${(fallbackIdCounter += 1).toString(36).padStart(4, '0')}`.toUpperCase();
+  return `${docPrefix}-${datePart}-${suffix}`;
+}
+
 export function makeTimestamp(businessDate: string, timestamp?: string): string {
   if (timestamp && timestamp.trim().length > 0) {
     return timestamp;

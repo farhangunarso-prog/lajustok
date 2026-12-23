@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Inbox } from 'lucide-react';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
 import type { Batch } from '../../types/inventory.ts';
@@ -7,6 +8,7 @@ import { isBatchExpired, writeOffBatch } from '../../utils/inventoryEngine.ts';
 import { describeBatch } from '../../utils/presentation.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
+import { Card } from '../ui/Card.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { TextAreaField } from '../ui/Fields.tsx';
@@ -14,7 +16,6 @@ import { Modal } from '../ui/Modal.tsx';
 import { ResponsiveTable } from '../ui/ResponsiveTable.tsx';
 import type { Column } from '../ui/ResponsiveTable.tsx';
 import { useToast } from '../ui/Toast.tsx';
-import { Inbox } from 'lucide-react';
 
 const FORM_ID = 'writeoff-form';
 
@@ -62,10 +63,10 @@ function WriteOffForm({ batch, onDone }: { batch: Batch; onDone: () => void }) {
 
   return (
     <>
-      <p className="mb-4 text-sm text-slate-400">
-        Batch <strong className="text-slate-100">{batch.batchCode}</strong> · {product?.name ?? batch.productId} · sisa{' '}
+      <p className="mb-4 rounded-xl border border-[#FBCACA] bg-danger-soft p-3 text-sm text-danger-ink">
+        Batch <strong>{batch.batchCode}</strong> · {product?.name ?? batch.productId} · sisa{' '}
         {product ? formatDualUnit(batch.remainingBaseQty, product) : batch.remainingBaseQty} · nilai{' '}
-        {formatRupiah(batch.remainingBaseQty * batch.unitCost)}
+        <strong>{formatRupiah(batch.remainingBaseQty * batch.unitCost)}</strong>
       </p>
       <form id={FORM_ID} noValidate onSubmit={handleSubmit}>
         <TextAreaField
@@ -128,8 +129,10 @@ export function BatchTab() {
       cardRole: 'title',
       render: (batch) => (
         <span>
-          {productById.get(batch.productId)?.name ?? batch.productId}
-          <span className="block text-xs font-normal text-slate-400">{batch.batchCode}</span>
+          <span className="font-semibold text-ink">
+            {productById.get(batch.productId)?.name ?? batch.productId}
+          </span>
+          <span className="block text-xs font-normal text-[#5B5B73]">{batch.batchCode}</span>
         </span>
       ),
     },
@@ -140,7 +143,7 @@ export function BatchTab() {
       align: 'right',
       render: (batch) => {
         const product = productById.get(batch.productId);
-        return product ? formatDualUnit(batch.remainingBaseQty, product) : batch.remainingBaseQty;
+        return <span className="font-semibold text-ink">{product ? formatDualUnit(batch.remainingBaseQty, product) : batch.remainingBaseQty}</span>;
       },
     },
     { key: 'cost', header: 'HPP / satuan dasar', align: 'right', render: (batch) => formatRupiah(batch.unitCost) },
@@ -148,7 +151,7 @@ export function BatchTab() {
       key: 'value',
       header: 'Nilai persediaan',
       align: 'right',
-      render: (batch) => formatRupiah(batch.remainingBaseQty * batch.unitCost),
+      render: (batch) => <span className="font-bold text-ink">{formatRupiah(batch.remainingBaseQty * batch.unitCost)}</span>,
     },
     {
       key: 'status',
@@ -168,43 +171,46 @@ export function BatchTab() {
             Write-off
           </Button>
         ) : (
-          <span className="text-xs text-slate-400">—</span>
+          <span className="text-xs text-ink-secondary">—</span>
         ),
     },
   ];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
-        <label className="flex flex-col gap-1 text-sm font-medium text-slate-100">
-          Produk
-          <select className="field-input" value={productId} onChange={(event) => setProductId(event.target.value)}>
-            <option value="">Semua produk</option>
-            {state.products.map((product) => (
-              <option key={product.id} value={product.id}>
-                {product.sku} — {product.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-slate-100">
-          Status batch
-          <select
-            className="field-input"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as BatchFilter)}
-          >
-            <option value="aktif">Aktif (layak jual)</option>
-            <option value="karantina">Karantina (kedaluwarsa)</option>
-            <option value="habis">Habis</option>
-            <option value="writeoff">Sudah di-write-off</option>
-            <option value="semua">Semua</option>
-          </select>
-        </label>
-      </div>
-      <p role="status" className="text-sm text-slate-400">
-        {rows.length} batch ditampilkan.
-      </p>
+      <Card>
+        <div className="grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+            Produk
+            <select className="field-input" value={productId} onChange={(event) => setProductId(event.target.value)}>
+              <option value="">Semua produk</option>
+              {state.products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.sku} — {product.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+            Status batch
+            <select
+              className="field-input"
+              value={status}
+              onChange={(event) => setStatus(event.target.value as BatchFilter)}
+            >
+              <option value="aktif">Aktif (layak jual)</option>
+              <option value="karantina">Karantina (kedaluwarsa)</option>
+              <option value="habis">Habis</option>
+              <option value="writeoff">Sudah di-write-off</option>
+              <option value="semua">Semua</option>
+            </select>
+          </label>
+        </div>
+        <p role="status" className="mt-3 border-t border-[#EFEFF6] pt-2.5 text-xs font-medium text-[#5B5B73]">
+          <strong className="text-ink">{rows.length}</strong> batch ditampilkan.
+        </p>
+      </Card>
+
       {rows.length === 0 ? (
         <EmptyState
           icon={Inbox}

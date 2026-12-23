@@ -18,6 +18,7 @@ interface CartLineItemProps {
   messages: readonly string[];
   preview: FefoPreviewLine | undefined;
   onChange: CartApi['updateLine'];
+  onClearPromo: CartApi['clearLinePromo'];
   onRemove: CartApi['removeLine'];
 }
 
@@ -29,6 +30,7 @@ function CartLineItem({
   messages,
   preview,
   onChange,
+  onClearPromo,
   onRemove,
 }: CartLineItemProps) {
   const errId = `${line.lineId}-err`;
@@ -41,12 +43,19 @@ function CartLineItem({
     canViewCogs && preview ? preview.lineRevenue - preview.lineDiscount < preview.lineCogs : false;
 
   return (
-    <li className="animate-dialog-in flex flex-col gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
-      <div>
-        <p className="text-sm font-semibold text-slate-100">{product.name}</p>
-        <p className="text-xs text-slate-400">{product.sku}</p>
+    <li className="animate-dialog-in flex flex-col gap-2 rounded-xl border border-border bg-[#FAFAFE] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-bold text-ink">{product.name}</p>
+          <p className="text-xs text-[#5B5B73]">{product.sku}</p>
+        </div>
+        {line.promoDiscountPct ? (
+          <Badge tone="brand">
+            Promo -{line.promoDiscountPct}%{line.promoBatchCode ? ` · ${line.promoBatchCode}` : ''}
+          </Badge>
+        ) : null}
       </div>
-      <div className="grid grid-cols-[5.5rem_1fr_1fr] items-start gap-2">
+      <div className="grid grid-cols-[5.25rem_1fr_1fr] items-start gap-2">
         <IntegerField
           label="Jumlah"
           value={line.qty}
@@ -78,7 +87,7 @@ function CartLineItem({
       <div id={errId} aria-live="polite">
         {error ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium text-rose-300">{error}</p>
+            <p className="text-sm font-semibold text-danger-ink">{error}</p>
             {hasStockError && availableStock > 0 ? (
               <Button
                 compact
@@ -101,22 +110,23 @@ function CartLineItem({
         ) : null}
       </div>
       {isNegativeMargin ? (
-        <p className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-1.5 text-xs text-amber-200">
-          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-amber-300" />
+        <p className="flex items-center gap-1.5 rounded-lg border border-[#FED7AA] bg-accent-soft px-2.5 py-1.5 text-xs font-medium text-[#B54708]">
+          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
           Peringatan margin negatif: harga jual bersih lebih rendah dari HPP batch.
         </p>
       ) : null}
       {preview ? (
-        <div className="rounded-md bg-white/[0.04] p-2 text-xs text-slate-400">
-          <p className="mb-1 flex flex-wrap items-center gap-2 font-medium text-slate-100">
+        <div className="rounded-xl border border-[#DDD6FE] bg-[#F8F5FF] p-2.5 text-xs text-[#5B5B73]">
+          <p className="mb-1 flex flex-wrap items-center gap-2 font-bold text-sidebar">
             Alokasi FEFO · {formatInteger(preview.baseQty)} {product.baseUnit}
             {preview.allocations.length > 1 ? <Badge tone="brand">Split-batch</Badge> : null}
           </p>
           <ul className="flex flex-col gap-0.5">
             {preview.allocations.map((allocation) => (
               <li key={allocation.batchId}>
-                {allocation.batchCode} · exp {formatDateID(allocation.expiryDate)} ·{' '}
-                <span className="font-medium text-slate-100">
+                <strong className="text-ink">{allocation.batchCode}</strong> · exp{' '}
+                {formatDateID(allocation.expiryDate)} ·{' '}
+                <span className="font-semibold text-ink">
                   {formatInteger(allocation.allocatedBaseQty)} {product.baseUnit}
                 </span>
                 {canViewCogs ? ` × ${formatRupiah(allocation.unitCost)}` : ''}
@@ -125,12 +135,33 @@ function CartLineItem({
           </ul>
         </div>
       ) : null}
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-100">{preview ? formatRupiah(preview.lineRevenue) : '—'}</p>
-        <Button compact variant="ghost" aria-label={`Hapus ${product.name} dari keranjang`} onClick={() => onRemove(line.lineId)}>
-          <Trash2 aria-hidden="true" className="size-4" />
-          Hapus
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="flex items-baseline gap-2">
+          <p className="text-sm font-bold text-ink">
+            {preview ? formatRupiah(preview.lineRevenue - preview.lineDiscount) : '—'}
+          </p>
+          {preview && preview.lineDiscount > 0 ? (
+            <span className="text-xs text-[#5B5B73] line-through">
+              {formatRupiah(preview.lineRevenue)}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1">
+          {line.promoDiscountPct ? (
+            <Button
+              compact
+              variant="ghost"
+              aria-label={`Hapus promo ${product.name}`}
+              onClick={() => onClearPromo(line.lineId)}
+            >
+              Hapus promo
+            </Button>
+          ) : null}
+          <Button compact variant="ghost" aria-label={`Hapus ${product.name} dari keranjang`} onClick={() => onRemove(line.lineId)}>
+            <Trash2 aria-hidden="true" className="size-4" />
+            Hapus
+          </Button>
+        </div>
       </div>
     </li>
   );
@@ -163,9 +194,8 @@ export function CartPanel({
       previewByLine.set(line.lineId, line);
     }
   }
-  const cashEntered = cart.cashReceived.trim() !== '' && /^\d+$/.test(cart.cashReceived)
-    ? Number(cart.cashReceived)
-    : null;
+  const cashEntered =
+    cart.cashReceived.trim() !== '' && /^\d+$/.test(cart.cashReceived) ? Number(cart.cashReceived) : null;
   const cashInsufficient =
     cart.paymentMethod === 'TUNAI' &&
     preview?.ok === true &&
@@ -178,13 +208,15 @@ export function CartPanel({
 
   return (
     <section aria-labelledby="cart-title" className="flex flex-col gap-4">
-      <h2 id="cart-title" className="flex items-center gap-2 text-base font-semibold text-slate-100">
-        Keranjang
-        <Badge tone="brand">{cart.lines.length} baris</Badge>
-      </h2>
+      <div className="flex items-center justify-between gap-2 border-b border-[#EFEFF6] pb-2.5">
+        <h2 id="cart-title" className="flex items-center gap-2 text-base font-bold text-ink">
+          Keranjang
+          <Badge tone="brand">{cart.lines.length} baris</Badge>
+        </h2>
+      </div>
 
       {cart.lines.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-center text-sm text-slate-300">
+        <div className="rounded-xl border border-dashed border-[#D8D6E6] bg-[#FAFAFE] p-4 text-center text-sm text-[#5B5B73]">
           Belum ada barang di keranjang — pilih produk di sebelah kiri.
         </div>
       ) : (
@@ -201,6 +233,7 @@ export function CartPanel({
                 messages={issues.byLine.get(line.lineId) ?? []}
                 preview={previewByLine.get(line.lineId)}
                 onChange={cartApi.updateLine}
+                onClearPromo={cartApi.clearLinePromo}
                 onRemove={cartApi.removeLine}
               />
             ) : null;
@@ -209,7 +242,7 @@ export function CartPanel({
       )}
 
       {issues.global.length > 0 ? (
-        <p role="alert" className="rounded-lg bg-rose-500/12 p-3 text-sm text-rose-200">
+        <p role="alert" className="rounded-xl border border-[#FBCACA] bg-danger-soft p-3 text-sm font-medium text-danger-ink">
           {issues.global.join(' ')}
         </p>
       ) : null}
@@ -257,7 +290,7 @@ export function CartPanel({
             <button
               type="button"
               onClick={() => cartApi.setCashReceived(String(preview.totalRevenue))}
-              className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-400/40 hover:bg-white/[0.08]"
+              className="cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
             >
               Uang pas
             </button>
@@ -266,7 +299,7 @@ export function CartPanel({
               onClick={() =>
                 cartApi.setCashReceived(String(Math.ceil(preview.totalRevenue / 50_000) * 50_000))
               }
-              className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-400/40 hover:bg-white/[0.08]"
+              className="cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
             >
               Bulatkan 50rb
             </button>
@@ -275,7 +308,7 @@ export function CartPanel({
               onClick={() =>
                 cartApi.setCashReceived(String(Math.ceil(preview.totalRevenue / 100_000) * 100_000))
               }
-              className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-400/40 hover:bg-white/[0.08]"
+              className="cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
             >
               Bulatkan 100rb
             </button>
@@ -283,42 +316,42 @@ export function CartPanel({
         </div>
       ) : null}
 
-      <dl className="flex flex-col gap-1 border-t border-white/[0.08] pt-3 text-sm">
+      <dl className="flex flex-col gap-1.5 border-t border-[#EFEFF6] pt-3 text-sm">
         <div className="flex justify-between">
-          <dt className="text-slate-400">Subtotal</dt>
-          <dd>{preview?.ok ? formatRupiah(preview.subtotalRevenue) : '—'}</dd>
+          <dt className="text-[#5B5B73]">Subtotal</dt>
+          <dd className="font-medium text-ink">{preview?.ok ? formatRupiah(preview.subtotalRevenue) : '—'}</dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-slate-400">Diskon</dt>
-          <dd>{preview?.ok ? `-${formatRupiah(preview.totalDiscount)}` : '—'}</dd>
+          <dt className="text-[#5B5B73]">Diskon</dt>
+          <dd className="font-medium text-ink">{preview?.ok ? `-${formatRupiah(preview.totalDiscount)}` : '—'}</dd>
         </div>
-        <div className="flex justify-between text-base font-bold text-slate-100">
+        <div className="flex justify-between border-t border-[#EFEFF6] pt-2 text-base font-extrabold text-ink">
           <dt>Total</dt>
           <dd>{preview?.ok ? formatRupiah(preview.totalRevenue) : '—'}</dd>
         </div>
         {cart.paymentMethod === 'TUNAI' && preview?.ok ? (
-          <div className="flex justify-between text-xs font-medium text-emerald-300">
+          <div className="flex justify-between text-xs font-bold text-mint-ink">
             <dt>Kembalian</dt>
             <dd>{formatRupiah(changeAmount)}</dd>
           </div>
         ) : null}
         {permissions.canViewCogs ? (
           <>
-            <div className="flex justify-between text-xs text-slate-400">
+            <div className="flex justify-between text-xs text-[#5B5B73]">
               <dt>Perkiraan HPP (FEFO) · laba kotor</dt>
-              <dd className={preview?.ok && preview.grossProfit < 0 ? 'font-semibold text-amber-300' : ''}>
+              <dd className={preview?.ok && preview.grossProfit < 0 ? 'font-bold text-[#B54708]' : 'font-semibold text-ink'}>
                 {preview?.ok ? `${formatRupiah(preview.totalCogs)} · ${formatRupiah(preview.grossProfit)}` : '—'}
               </dd>
             </div>
             {preview?.ok && preview.grossProfit < 0 ? (
-              <p className="mt-1 flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-1.5 text-xs text-amber-200">
-                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-amber-300" />
+              <p className="mt-1 flex items-center gap-1.5 rounded-lg border border-[#FED7AA] bg-accent-soft px-2.5 py-1.5 text-xs font-medium text-[#B54708]">
+                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
                 Peringatan margin negatif: total bersih lebih rendah dari HPP batch (clearance).
               </p>
             ) : null}
           </>
         ) : (
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-[#5B5B73]">
             <dt className="inline-flex items-center gap-1">
               <Lock aria-hidden="true" className="size-3" />
               Perkiraan HPP
@@ -329,10 +362,10 @@ export function CartPanel({
       </dl>
 
       <Button variant="primary" onClick={onCheckout} disabled={cart.lines.length === 0}>
-        Bayar & buat nota
+        Bayar &amp; buat nota
         <span className="hidden items-center gap-1 lg:inline-flex" aria-hidden="true">
-          <Kbd>Ctrl</Kbd>
-          <Kbd>↵</Kbd>
+          <Kbd tone="on-primary">Ctrl</Kbd>
+          <Kbd tone="on-primary">↵</Kbd>
         </span>
       </Button>
       <p className="sr-only">Pintasan checkout: Ctrl+Enter.</p>

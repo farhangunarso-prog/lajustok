@@ -26,9 +26,9 @@ export function useToast(): ToastApi {
 }
 
 const KIND_STYLE: Record<ToastKind, string> = {
-  success: 'border-emerald-400/50 text-emerald-100 shadow-[0_10px_28px_-10px_rgb(16_185_129/0.4)]',
-  info: 'border-indigo-400/50 text-indigo-100 shadow-[0_10px_28px_-10px_rgb(99_102_241/0.42)]',
-  error: 'border-rose-400/60 text-rose-100 shadow-[0_10px_28px_-10px_rgb(244_63_94/0.42)]',
+  success: 'border-l-mint-strong shadow-[0_14px_32px_-12px_rgb(29_138_101/0.24)]',
+  info: 'border-l-sidebar shadow-[0_14px_32px_-12px_rgb(33_29_73/0.22)]',
+  error: 'border-l-danger-strong shadow-[0_14px_32px_-12px_rgb(200_50_50/0.24)]',
 };
 
 function ToastCard({
@@ -46,16 +46,16 @@ function ToastCard({
     <div
       onMouseEnter={() => onPause(toast.id)}
       onMouseLeave={() => onResume(toast.id, toast.kind)}
-      className={`pointer-events-auto flex w-full max-w-[340px] items-center gap-2 rounded-xl border border-l-4 bg-[#171c30]/95 px-3 py-2 text-xs tabular-nums shadow-lg backdrop-blur-md ${KIND_STYLE[toast.kind]}`}
+      className={`animate-toast-in pointer-events-auto flex w-full max-w-87.5 items-center gap-2.5 rounded-xl border border-border border-l-4 bg-white px-3.5 py-2.5 text-xs tabular-nums ${KIND_STYLE[toast.kind]}`}
     >
       {toast.kind === 'success' ? (
-        <AnimatedCheck className="size-4 shrink-0 text-emerald-400" />
+        <AnimatedCheck className="size-4 shrink-0 text-mint-strong" />
       ) : toast.kind === 'error' ? (
-        <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-rose-400" />
+        <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-strong" />
       ) : (
-        <Info aria-hidden="true" className="size-4 shrink-0 text-indigo-300" />
+        <Info aria-hidden="true" className="size-4 shrink-0 text-sidebar" />
       )}
-      <p className="min-w-0 flex-1 leading-snug text-slate-100">{toast.message}</p>
+      <p className="min-w-0 flex-1 font-medium leading-snug text-ink">{toast.message}</p>
       <button
         type="button"
         onClick={(event) => {
@@ -63,7 +63,7 @@ function ToastCard({
           onDismiss(toast.id);
         }}
         aria-label="Tutup notifikasi"
-        className="-mr-1 flex h-9 w-9 min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+        className="-mr-1 flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#5B5B73] transition-colors hover:bg-surface-subtle hover:text-ink active:scale-95"
       >
         <X aria-hidden="true" className="size-4" />
       </button>
@@ -154,7 +154,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       }
       el.showPopover();
     } catch {
-      // Fallback aman ke fixed z-[60] bila Popover API tidak tersedia.
+      // Fallback aman ke fixed z-60 bila Popover API tidak tersedia.
     } finally {
       promotingRef.current = false;
     }
@@ -217,7 +217,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         ref={popoverRef}
         popover="manual"
-        className="no-print pointer-events-none fixed left-1/2 right-auto top-3 bottom-auto z-[60] m-0 flex w-[calc(100%-1.5rem)] max-w-sm -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 sm:left-auto sm:right-4 sm:top-4 sm:w-auto sm:max-w-[340px] sm:translate-x-0 sm:items-end"
+        className="no-print pointer-events-none fixed left-1/2 right-auto top-3 bottom-auto z-60 m-0 flex w-[calc(100%-1.5rem)] max-w-sm -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 sm:left-auto sm:right-4 sm:top-4 sm:w-auto sm:max-w-87.5 sm:translate-x-0 sm:items-end"
       >
         {toasts.map((toast) => (
           <ToastCard

@@ -1,24 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6366F1" />
-      <stop offset="100%" stop-color="#8B5CF6" />
+    <linearGradient id="ls-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFB156" />
+      <stop offset="100%" stop-color="#F47B35" />
+    </linearGradient>
+    <linearGradient id="ls-deep" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#211D49" />
+      <stop offset="100%" stop-color="#171432" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="#0B0E17" />
-  <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#bg)" />
+  <rect width="64" height="64" rx="16" fill="url(#ls-deep)" />
+  <path d="M32 13L50 22.5L32 32L14 22.5L32 13Z" fill="url(#ls-amber)" />
   <path
-    d="M32 14L48 23V41L32 50L16 41V23L32 14Z"
+    d="M14 31.5L32 41L50 31.5"
     fill="none"
-    stroke="#FFFFFF"
-    stroke-width="3.2"
+    stroke="#F47B35"
+    stroke-width="4.2"
+    stroke-linecap="round"
     stroke-linejoin="round"
   />
   <path
-    d="M16 23L32 32L48 23M32 32V50"
+    d="M14 40.5L32 50L50 40.5"
     fill="none"
-    stroke="#FFFFFF"
-    stroke-width="3.2"
+    stroke="#FFB156"
+    stroke-width="4.2"
     stroke-linecap="round"
     stroke-linejoin="round"
   />

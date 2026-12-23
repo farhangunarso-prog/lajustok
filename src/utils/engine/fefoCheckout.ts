@@ -12,7 +12,7 @@ import type {
 } from '../../types/inventory.ts';
 import { isValidIsoDate } from '../format.ts';
 import { previewFefoAllocation } from './fefoPreview.ts';
-import { makeTimestamp, padSeq, resolveActor } from './shared.ts';
+import { createUniqueDocCode, createUniqueId, makeTimestamp, resolveActor } from './shared.ts';
 
 export function checkoutCart(
   state: InventoryState,
@@ -65,9 +65,8 @@ export function checkoutCart(
   const productById = new Map<string, Product>(state.products.map((p) => [p.id, p]));
   const lineById = new Map<string, CartLine>(input.lines.map((l) => [l.lineId, l]));
 
-  const txSeq = state.transactions.length + 1;
-  const txId = `tx-${padSeq(txSeq)}`;
-  const invoiceNumber = `INV-${businessDate.replaceAll('-', '')}-${padSeq(txSeq, 3)}`;
+  const txId = createUniqueId('tx');
+  const invoiceNumber = createUniqueDocCode('INV', businessDate);
   const timestamp = makeTimestamp(businessDate, input.timestamp);
 
   // Hitung perubahan saldo per batch
@@ -100,7 +99,6 @@ export function checkoutCart(
   // Bangun TransactionItem & LedgerEntry secara berurutan
   const txItems: TransactionItem[] = [];
   const newLedgerEntries: LedgerEntry[] = [];
-  let ledgerSeq = state.ledger.length;
   const actor = resolveActor(input.actorRole, input.actorName, 'Kasir');
 
   for (const previewLine of preview.lines) {
@@ -130,9 +128,8 @@ export function checkoutCart(
       const prevBal = runningBalanceByBatchId.get(alloc.batchId) ?? 0;
       const nextBal = prevBal - alloc.allocatedBaseQty;
       runningBalanceByBatchId.set(alloc.batchId, nextBal);
-      ledgerSeq += 1;
       newLedgerEntries.push({
-        id: `ldg-${padSeq(ledgerSeq, 5)}`,
+        id: createUniqueId('ldg'),
         timestamp,
         businessDate,
         type: 'JUAL_KELUAR',

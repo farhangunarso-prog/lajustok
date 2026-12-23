@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import type { CartLine, PaymentMethod, PriceTier, ValidationError } from '../../types/inventory.ts';
+import type { CartLine, PaymentMethod, PriceTier, Product, ValidationError } from '../../types/inventory.ts';
+import { getUnitFactor } from '../../utils/inventoryEngine.ts';
 
 export interface CartUiLine {
   lineId: string;
@@ -8,6 +9,9 @@ export interface CartUiLine {
   /** Disimpan sebagai teks agar field boleh dikosongkan sementara saat mengetik. */
   qty: string;
   priceTier: PriceTier;
+  /** Persentase promo clearance per baris (DEF-011), terpisah dari diskon transaksi global. */
+  promoDiscountPct?: number;
+  promoBatchCode?: string;
 }
 
 export interface CartState {
@@ -54,6 +58,60 @@ export function useCart() {
     });
   }, []);
 
+  const applyPromoProduct = useCallback(
+    (productId: string, baseUnit: string, discountPct: number, batchCode?: string) => {
+      const safePct = Math.max(0, Math.min(100, Math.round(discountPct)));
+      counter.current += 1;
+      const newLineId = `line-${counter.current}`;
+      setCart((current) => {
+        const existing = current.lines.find(
+          (line) =>
+            line.productId === productId &&
+            line.unitName === baseUnit &&
+            line.priceTier === 'RETAIL',
+        );
+        if (existing) {
+          return {
+            ...current,
+            lines: current.lines.map((line) =>
+              line.lineId === existing.lineId
+                ? {
+                    ...line,
+                    promoDiscountPct: safePct,
+                    ...(batchCode ? { promoBatchCode: batchCode } : {}),
+                  }
+                : line,
+            ),
+          };
+        }
+        const line: CartUiLine = {
+          lineId: newLineId,
+          productId,
+          unitName: baseUnit,
+          qty: '1',
+          priceTier: 'RETAIL',
+          promoDiscountPct: safePct,
+          ...(batchCode ? { promoBatchCode: batchCode } : {}),
+        };
+        return { ...current, lines: [...current.lines, line] };
+      });
+    },
+    [],
+  );
+
+  const clearLinePromo = useCallback((lineId: string) => {
+    setCart((current) => ({
+      ...current,
+      lines: current.lines.map((line) => {
+        if (line.lineId !== lineId) {
+          return line;
+        }
+        const { promoDiscountPct: _pct, promoBatchCode: _batch, ...rest } = line;
+        return rest;
+      }),
+    }));
+  }, []);
+
   const updateLine = useCallback(
     (lineId: string, change: Partial<Pick<CartUiLine, 'unitName' | 'qty' | 'priceTier'>>) => {
       setCart((current) => ({
@@ -89,6 +147,8 @@ export function useCart() {
   return {
     cart,
     addProduct,
+    applyPromoProduct,
+    clearLinePromo,
     updateLine,
     removeLine,
     setCustomerName,
@@ -101,14 +161,43 @@ export function useCart() {
 
 export type CartApi = ReturnType<typeof useCart>;
 
-export function toEngineLines(lines: readonly CartUiLine[]): CartLine[] {
-  return lines.map((line) => ({
-    lineId: line.lineId,
-    productId: line.productId,
-    unitName: line.unitName,
-    qty: parseQty(line.qty),
-    priceTier: line.priceTier,
-  }));
+export function computeLinePromoDiscount(
+  line: CartUiLine,
+  product: Product | undefined,
+): number {
+  if (!line.promoDiscountPct || line.promoDiscountPct <= 0 || !product) {
+    return 0;
+  }
+  const qty = parseQty(line.qty);
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return 0;
+  }
+  const factor = getUnitFactor(product, line.unitName);
+  if (factor === undefined || factor <= 0) {
+    return 0;
+  }
+  const unitPriceBase =
+    line.priceTier === 'WHOLESALE' ? product.wholesalePrice : product.retailPrice;
+  const lineRevenue = qty * factor * unitPriceBase;
+  const clampedPct = Math.max(0, Math.min(100, line.promoDiscountPct));
+  return Math.min(lineRevenue, Math.round((lineRevenue * clampedPct) / 100));
+}
+
+export function toEngineLines(
+  lines: readonly CartUiLine[],
+  productById?: ReadonlyMap<string, Product>,
+): CartLine[] {
+  return lines.map((line) => {
+    const discountAmount = computeLinePromoDiscount(line, productById?.get(line.productId));
+    return {
+      lineId: line.lineId,
+      productId: line.productId,
+      unitName: line.unitName,
+      qty: parseQty(line.qty),
+      priceTier: line.priceTier,
+      ...(discountAmount > 0 ? { discountAmount } : {}),
+    };
+  });
 }
 
 export function parseDiscount(text: string): number {

@@ -59,7 +59,7 @@ export function SettingsModal({
   onRequestReset,
 }: SettingsModalProps) {
   const { state, metrics, storageMode, productById, replaceState } = useInventory();
-  const { supabaseConfigured, user, exitLocalSandboxToLogin } = useAuth();
+  const { supabaseConfigured, user } = useAuth();
   const { permissions } = useRole();
   const { notify } = useToast();
 
@@ -129,8 +129,11 @@ export function SettingsModal({
     if (!pendingState) {
       return;
     }
-    replaceState(pendingState);
+    const ok = replaceState(pendingState);
     setPendingState(null);
+    if (!ok) {
+      return;
+    }
     setImportError(undefined);
     notify('success', 'Backup JSON berhasil dipulihkan.');
     onClose();
@@ -168,26 +171,26 @@ export function SettingsModal({
             <div className="flex flex-col gap-4">
               {permissions.canAccessBackup ? (
                 <>
-                  <section className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
-                    <h3 className="text-sm font-semibold text-slate-100">Ekspor CSV (Siap Buka di Excel)</h3>
-                    <p className="mt-1 text-xs text-slate-300">
+                  <section className="rounded-xl border border-border bg-[#FAFAFE] p-4">
+                    <h3 className="text-sm font-bold text-ink">Ekspor CSV (Siap Buka di Excel)</h3>
+                    <p className="mt-1 text-xs text-[#5B5B73]">
                       Dilengkapi BOM UTF-8 dan sanitasi formula agar aman dibuka di Excel atau Google Sheets.
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button onClick={handleExportInventoryCsv}>
-                        <FileSpreadsheet aria-hidden="true" className="size-4" />
+                        <FileSpreadsheet aria-hidden="true" className="size-4 text-mint-ink" />
                         Ekspor Inventori ({formatInteger(state.products.length)} SKU)
                       </Button>
                       <Button onClick={handleExportLedgerCsv}>
-                        <Download aria-hidden="true" className="size-4" />
+                        <Download aria-hidden="true" className="size-4 text-sky-ink" />
                         Ekspor Kartu Stok ({formatInteger(state.ledger.length)} mutasi)
                       </Button>
                     </div>
                   </section>
 
-                  <section className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
-                    <h3 className="text-sm font-semibold text-slate-100">Backup &amp; Pulihkan JSON</h3>
-                    <p className="mt-1 text-xs text-slate-300">
+                  <section className="rounded-xl border border-border bg-[#FAFAFE] p-4">
+                    <h3 className="text-sm font-bold text-ink">Backup &amp; Pulihkan JSON</h3>
+                    <p className="mt-1 text-xs text-[#5B5B73]">
                       Berkas backup divalidasi ketat sebelum diterapkan. Berkas yang rusak otomatis ditolak tanpa mengubah data aktif.
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -212,9 +215,9 @@ export function SettingsModal({
                     {importError ? (
                       <div
                         role="alert"
-                        className="mt-3 flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/12 p-3 text-sm text-rose-200"
+                        className="mt-3 flex items-start gap-2 rounded-xl border border-[#FBCACA] bg-danger-soft p-3 text-sm font-medium text-danger-ink"
                       >
-                        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
                         <span>{importError}</span>
                       </div>
                     ) : null}
@@ -223,11 +226,11 @@ export function SettingsModal({
               ) : null}
 
               {permissions.canResetDemo ? (
-                <section className="rounded-xl border border-rose-500/25 bg-rose-500/[0.06] p-4">
+                <section className="rounded-xl border border-[#FBCACA] bg-danger-soft p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-semibold text-rose-100">Reset Data Demo</h3>
-                      <p className="mt-0.5 text-xs text-slate-300">
+                      <h3 className="text-sm font-bold text-[#991B1B]">Reset Data Demo</h3>
+                      <p className="mt-0.5 text-xs text-danger-ink">
                         Kembalikan seluruh stok, transaksi, retur, opname, dan progres uji ke kondisi awal demo.
                       </p>
                     </div>
@@ -253,96 +256,81 @@ export function SettingsModal({
           <TabPanel idPrefix="settings-modal" id="status">
             <div className="flex flex-col gap-4">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-200">
+                <div className="rounded-xl border border-[#B8E5D3] bg-mint-soft p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-mint-ink">
                     {integrity.isConsistent ? (
-                      <AnimatedCheck className="size-4 text-emerald-400" />
+                      <AnimatedCheck className="size-4 text-mint-strong" />
                     ) : (
-                      <ShieldCheck aria-hidden="true" className="size-4 text-rose-400" />
+                      <ShieldCheck aria-hidden="true" className="size-4 text-danger-strong" />
                     )}
                     Integritas Ledger &amp; Batch
                   </div>
-                  <p className="mt-1.5 text-base font-bold text-white">
+                  <p className="mt-1.5 text-base font-extrabold text-ink">
                     {integrity.isConsistent ? '100% Konsisten' : 'Ada Selisih'}
                   </p>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-mint-ink">
                     {formatInteger(integrity.consistentBatchCount)}/{formatInteger(integrity.totalBatchesChecked)} batch cocok dengan kartu stok
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
+                <div className="rounded-xl border border-[#BFDBFE] bg-sky-soft p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-sky-ink">
                     {storageMode === 'supabase' ? (
-                      <Cloud aria-hidden="true" className="size-4 text-emerald-300" />
+                      <Cloud aria-hidden="true" className="size-4" />
                     ) : (
-                      <HardDrive aria-hidden="true" className="size-4 text-cyan-300" />
+                      <HardDrive aria-hidden="true" className="size-4" />
                     )}
                     Mode Penyimpanan
                   </div>
-                  <p className="mt-1.5 text-base font-bold text-white">
+                  <p className="mt-1.5 text-base font-extrabold text-ink">
                     {storageMode === 'supabase' ? 'Supabase PostgreSQL + RLS' : `Mode Sandbox Lokal (${payloadKb} KB)`}
                   </p>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-sky-ink">
                     {storageMode === 'supabase' && user
                       ? `${user.email} · peran ${user.dbRole}`
                       : `LocalRepository · schema v${state.schemaVersion}`}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
-                    <Clock aria-hidden="true" className="size-4 text-amber-300" />
+                <div className="rounded-xl border border-[#FED7AA] bg-accent-soft p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#B54708]">
+                    <Clock aria-hidden="true" className="size-4" />
                     Tanggal Referensi Demo
                   </div>
-                  <p className="mt-1.5 text-base font-bold text-white">
+                  <p className="mt-1.5 text-base font-extrabold text-ink">
                     {formatDateID(state.referenceDate)}
                   </p>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-[#B54708]">
                     Risiko ≤ 30 hari terpantau: {formatRupiah(metrics.atRiskValue)}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-indigo-400/25 bg-indigo-500/10 p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-indigo-200">
-                    <Layers aria-hidden="true" className="size-4 text-indigo-300" />
+                <div className="rounded-xl border border-[#DDD6FE] bg-lavender-soft p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-lavender-ink">
+                    <Layers aria-hidden="true" className="size-4" />
                     Arsitektur Keamanan
                   </div>
-                  <p className="mt-1.5 text-base font-bold text-white">
+                  <p className="mt-1.5 text-base font-extrabold text-ink">
                     {PRODUCTION_AUTH_IMPLEMENTED ? 'Auth JWT + RLS Siap' : 'Lokal'}
                   </p>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-lavender-ink">
                     {supabaseConfigured ? 'Koneksi Cloud aktif' : 'Fallback lokal otomatis saat offline'}
                   </p>
                 </div>
               </div>
 
-              {storageMode === 'local' ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-400/25 bg-indigo-500/[0.08] px-4 py-3 text-xs text-slate-200">
-                  <span>Ingin mencoba login multi-peran dengan akun Supabase?</span>
-                  <Button
-                    compact
-                    onClick={() => {
-                      onClose();
-                      exitLocalSandboxToLogin();
-                    }}
-                  >
-                    Buka Layar Login Cloud
-                  </Button>
-                </div>
-              ) : null}
-
-              <section className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
-                <h3 className="mb-2 text-sm font-semibold text-white">
+              <section className="rounded-xl border border-border bg-[#FAFAFE] p-4">
+                <h3 className="mb-2 text-sm font-bold text-ink">
                   Audit Log Terbaru ({formatInteger(state.ledger.length)} total)
                 </h3>
-                <ul className="divide-y divide-white/[0.06] text-xs">
+                <ul className="divide-y divide-[#EFEFF6] text-xs">
                   {recentAudit.map((entry) => (
                     <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-slate-200">
+                        <p className="truncate font-semibold text-ink">
                           {productById.get(entry.productId)?.name ?? entry.productId} ({entry.batchCode})
                         </p>
-                        <p className="truncate text-slate-300">
+                        <p className="truncate text-[#5B5B73]">
                           {entry.referenceCode} · {entry.actorRole ?? 'Gudang'} · {formatDateTimeID(entry.timestamp)}
                         </p>
                       </div>
@@ -350,7 +338,7 @@ export function SettingsModal({
                         <Badge tone={entry.qtyDeltaBase > 0 ? 'success' : entry.qtyDeltaBase < 0 ? 'brand' : 'neutral'}>
                           {entry.type}
                         </Badge>
-                        <span className="font-semibold tabular-nums text-slate-100">
+                        <span className="font-bold tabular-nums text-ink">
                           {entry.qtyDeltaBase > 0 ? `+${entry.qtyDeltaBase}` : entry.qtyDeltaBase}
                         </span>
                       </div>
@@ -370,7 +358,7 @@ export function SettingsModal({
           pendingSummary ? (
             <div className="flex flex-col gap-2">
               <p>Berkas backup lolos validasi skema (<code>schemaVersion: 1</code>) dan berisi:</p>
-              <ul className="list-disc pl-5 text-sm text-slate-100">
+              <ul className="list-disc pl-5 text-sm text-ink">
                 <li><strong>{formatInteger(pendingSummary.skuCount)}</strong> SKU produk</li>
                 <li><strong>{formatInteger(pendingSummary.batchCount)}</strong> batch persediaan</li>
                 <li><strong>{formatInteger(pendingSummary.transactionCount)}</strong> transaksi penjualan</li>

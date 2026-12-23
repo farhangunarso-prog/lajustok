@@ -95,6 +95,14 @@ export function previewFefoAllocation(
       });
       continue;
     }
+    if (!product.isActive) {
+      errors.push({
+        field: `lines[${i}].productId`,
+        code: 'PRODUCT_INACTIVE',
+        message: `${product.name}: Produk sedang nonaktif dan tidak dapat dijual. Hapus dari keranjang.`,
+      });
+      continue;
+    }
     const conversion = convertToBaseQty(product, line.unitName, line.qty);
     if (!conversion.ok) {
       errors.push({

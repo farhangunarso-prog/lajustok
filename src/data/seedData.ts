@@ -6,6 +6,7 @@ import {
   type Supplier,
 } from '../types/inventory.ts';
 import { addDaysIso, toLocalIsoDate } from '../utils/format.ts';
+import { withDeterministicIds } from '../utils/engine/shared.ts';
 import { checkoutCart, receivePO } from '../utils/inventoryEngine.ts';
 
 export const DEMO_SUPPLIERS: readonly Supplier[] = [
@@ -282,6 +283,7 @@ interface SeedBatchSpec {
  * sehingga saldo batch 100% konsisten dengan immutable stock ledger.
  */
 export function createSeedState(referenceDate: string = toLocalIsoDate()): InventoryState {
+  return withDeterministicIds(() => {
   let state: InventoryState = {
     schemaVersion: SCHEMA_VERSION,
     referenceDate,
@@ -638,6 +640,7 @@ export function createSeedState(referenceDate: string = toLocalIsoDate()): Inven
   }
 
   return state;
+  });
 }
 
 /** SKU unggulan untuk demo split-batch FEFO (Batch A sisa 8 Pcs, Batch B sisa 24 Pcs). */

@@ -69,11 +69,11 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
         </>
       }
     >
-      <article className="print-area flex flex-col gap-5 text-sm text-slate-100">
-        <header className="flex flex-wrap items-start justify-between gap-2 border-b border-white/[0.1] pb-3">
+      <article className="print-area flex flex-col gap-5 text-sm text-ink">
+        <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
           <div>
-            <p className="text-lg font-bold text-white">LajuStok — Executive Summary Report</p>
-            <p className="text-xs text-slate-400">
+            <p className="text-lg font-extrabold text-sidebar">LAJUSTOK — Executive Summary Report</p>
+            <p className="text-xs text-[#5B5B73]">
               Periode 30 hari berakhir {formatDateID(state.referenceDate)} · Data Simulasi Operasional UKM
             </p>
           </div>
@@ -83,36 +83,36 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
         </header>
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-            <p className="text-xs text-slate-400">Omzet Bersih</p>
-            <p className="mt-1 text-lg font-bold">{formatRupiah(metrics.totalRevenue)}</p>
+          <div className="rounded-xl border border-[#FED7AA] bg-[#FFF8F3] p-3">
+            <p className="text-xs font-medium text-[#5B5B73]">Omzet Bersih</p>
+            <p className="mt-1 text-lg font-extrabold text-ink">{formatRupiah(metrics.totalRevenue)}</p>
           </div>
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-            <p className="text-xs text-slate-400">Laba Kotor · Margin</p>
-            <p className="mt-1 text-lg font-bold">{formatRupiah(metrics.grossProfit)}</p>
-            <p className="text-xs text-emerald-300">{summary.grossMarginPct}% margin HPP batch</p>
+          <div className="rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] p-3">
+            <p className="text-xs font-medium text-[#5B5B73]">Laba Kotor · Margin</p>
+            <p className="mt-1 text-lg font-extrabold text-ink">{formatRupiah(metrics.grossProfit)}</p>
+            <p className="text-xs font-semibold text-mint-ink">{summary.grossMarginPct}% margin HPP batch</p>
           </div>
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-            <p className="text-xs text-slate-400">Kesehatan Stok</p>
-            <p className="mt-1 text-lg font-bold">{summary.stockHealthPct}%</p>
-            <p className="text-xs text-slate-400">{formatInteger(metrics.lowStockProductCount)} SKU di bawah ROP</p>
+          <div className="rounded-xl border border-[#B8E5D3] bg-[#F2FBF7] p-3">
+            <p className="text-xs font-medium text-[#5B5B73]">Kesehatan Stok</p>
+            <p className="mt-1 text-lg font-extrabold text-ink">{summary.stockHealthPct}%</p>
+            <p className="text-xs text-[#5B5B73]">{formatInteger(metrics.lowStockProductCount)} SKU di bawah ROP</p>
           </div>
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-            <p className="text-xs text-slate-400">Nilai Terpantau FEFO</p>
-            <p className="mt-1 text-lg font-bold">{formatRupiah(summary.promo.totalAtRiskValue)}</p>
-            <p className="text-xs text-amber-200">{formatInteger(summary.promo.suggestions.length)} batch ≤ 30 hari</p>
+          <div className="rounded-xl border border-[#BFDBFE] bg-[#F4F8FF] p-3">
+            <p className="text-xs font-medium text-[#5B5B73]">Nilai Terpantau FEFO</p>
+            <p className="mt-1 text-lg font-extrabold text-ink">{formatRupiah(summary.promo.totalAtRiskValue)}</p>
+            <p className="text-xs font-semibold text-[#B54708]">{formatInteger(summary.promo.suggestions.length)} batch ≤ 30 hari</p>
           </div>
         </section>
 
         <section className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
-            <h3 className="mb-2 text-sm font-semibold text-white">Top 5 SKU Bergerak Cepat (30 Hari)</h3>
-            <ul className="divide-y divide-white/[0.06] text-xs">
+          <div className="rounded-xl border border-border bg-[#FAFAFE] p-4">
+            <h3 className="mb-2 text-sm font-bold text-ink">Top 5 SKU Bergerak Cepat (30 Hari)</h3>
+            <ul className="divide-y divide-[#EFEFF6] text-xs">
               {summary.topMovers.map((row) => (
                 <li key={row.product.id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="truncate font-medium text-slate-200">{row.product.name}</span>
-                  <span className="shrink-0 tabular-nums text-slate-300">
-                    Terjual <strong>{formatInteger(row.sold30d)}</strong> {row.product.baseUnit} · Sisa{' '}
+                  <span className="truncate font-semibold text-ink">{row.product.name}</span>
+                  <span className="shrink-0 tabular-nums text-[#5B5B73]">
+                    Terjual <strong className="text-ink">{formatInteger(row.sold30d)}</strong> {row.product.baseUnit} · Sisa{' '}
                     {formatInteger(row.available)}
                   </span>
                 </li>
@@ -120,21 +120,21 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
             </ul>
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
-            <h3 className="mb-2 text-sm font-semibold text-white">Ringkasan Rekomendasi Restock</h3>
+          <div className="rounded-xl border border-border bg-[#FAFAFE] p-4">
+            <h3 className="mb-2 text-sm font-bold text-ink">Ringkasan Rekomendasi Restock</h3>
             {metrics.suggestedOrdersBySupplier.length === 0 ? (
-              <p className="text-xs text-slate-400">Seluruh SKU berada di atas reorder point.</p>
+              <p className="text-xs text-[#5B5B73]">Seluruh SKU berada di atas reorder point.</p>
             ) : (
-              <ul className="divide-y divide-white/[0.06] text-xs">
+              <ul className="divide-y divide-[#EFEFF6] text-xs">
                 {metrics.suggestedOrdersBySupplier.map((group) => (
                   <li key={group.supplierId} className="flex items-center justify-between gap-2 py-2">
                     <div>
-                      <p className="font-medium text-slate-200">{group.supplierName}</p>
-                      <p className="text-slate-400">
+                      <p className="font-semibold text-ink">{group.supplierName}</p>
+                      <p className="text-[#5B5B73]">
                         {group.items.length} SKU · lead time {group.leadTimeDays} hari
                       </p>
                     </div>
-                    <span className="font-semibold tabular-nums text-slate-100">
+                    <span className="font-bold tabular-nums text-ink">
                       {formatRupiah(group.totalEstimatedCost)}
                     </span>
                   </li>
@@ -144,7 +144,7 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
           </div>
         </section>
 
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-[#5B5B73]">
           Dihasilkan otomatis dari {formatInteger(state.transactions.length)} transaksi,{' '}
           {formatInteger(summary.sellableBatchCount)} batch aktif, dan {formatInteger(state.ledger.length)} entri immutable ledger.
         </p>

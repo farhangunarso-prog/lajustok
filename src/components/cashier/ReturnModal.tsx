@@ -49,7 +49,6 @@ function ReturnForm({ transactionId, onDone }: { transactionId: string; onDone: 
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    // Dry-run murni: tampilkan error inline sebelum meminta konfirmasi.
     const check = processReturn(state, buildInput());
     if (!check.ok) {
       const byField: Record<string, string> = {};
@@ -78,25 +77,25 @@ function ReturnForm({ transactionId, onDone }: { transactionId: string; onDone: 
   }
 
   if (!tx) {
-    return <p className="text-sm text-slate-400">Transaksi tidak ditemukan.</p>;
+    return <p className="text-sm text-[#5B5B73]">Transaksi tidak ditemukan.</p>;
   }
 
   return (
     <>
-      <ul className="mb-4 divide-y divide-white/[0.07] rounded-lg border border-white/[0.08] text-sm">
+      <ul className="mb-4 divide-y divide-[#EFEFF6] rounded-xl border border-border bg-[#FAFAFE] text-sm">
         {lines.map((line) => (
-          <li key={line.item.lineId} className="flex flex-wrap justify-between gap-2 px-3 py-2">
-            <span className="font-medium">{line.item.productName}</span>
-            <span className="text-slate-400">
+          <li key={line.item.lineId} className="flex flex-wrap justify-between gap-2 px-3 py-2.5">
+            <span className="font-semibold text-ink">{line.item.productName}</span>
+            <span className="text-[#5B5B73]">
               Terjual {formatInteger(line.item.baseQty)} · diretur {formatInteger(line.returned)} · sisa{' '}
-              <strong className="text-slate-100">{formatInteger(line.remaining)}</strong>
+              <strong className="text-ink">{formatInteger(line.remaining)}</strong>
             </span>
           </li>
         ))}
       </ul>
 
       {returnable.length === 0 ? (
-        <p className="rounded-lg bg-white/[0.06] p-3 text-sm text-slate-400">
+        <p className="rounded-xl border border-border bg-[#F4F3F9] p-3 text-sm text-[#5B5B73]">
           Seluruh item transaksi ini sudah diretur penuh.
         </p>
       ) : (
@@ -125,27 +124,27 @@ function ReturnForm({ transactionId, onDone }: { transactionId: string; onDone: 
             hint={selected ? `Maksimal ${formatInteger(selected.remaining)} ${selectedProduct?.baseUnit ?? ''}` : undefined}
             onValueChange={setQty}
           />
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium text-slate-100">Kondisi barang</legend>
-            <label className="flex min-h-11 items-start gap-2 text-sm">
+          <fieldset className="flex flex-col gap-1.5 rounded-xl border border-border bg-[#FAFAFE] p-3">
+            <legend className="px-1 text-sm font-bold text-ink">Kondisi barang</legend>
+            <label className="flex min-h-11 items-start gap-2.5 text-sm text-ink">
               <input
                 type="radio"
                 name="return-condition"
                 checked={condition === 'SELLABLE'}
                 onChange={() => setCondition('SELLABLE')}
-                className="mt-1 size-5 accent-indigo-500"
+                className="mt-1 size-5 accent-accent-accessible"
               />
               <span>
                 <strong>Layak jual</strong> — kembali ke batch asal dan menambah stok layak jual
               </span>
             </label>
-            <label className="flex min-h-11 items-start gap-2 text-sm">
+            <label className="flex min-h-11 items-start gap-2.5 text-sm text-ink">
               <input
                 type="radio"
                 name="return-condition"
                 checked={condition === 'DAMAGED'}
                 onChange={() => setCondition('DAMAGED')}
-                className="mt-1 size-5 accent-indigo-500"
+                className="mt-1 size-5 accent-accent-accessible"
               />
               <span>
                 <strong>Rusak</strong> — dicatat sebagai retur rusak, stok layak jual tidak bertambah

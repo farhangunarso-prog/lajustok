@@ -48,13 +48,13 @@ export function TransactionHistory({ onShowReceipt }: { onShowReceipt: (transact
   }, [state.returns]);
 
   const columns: readonly Column<Transaction>[] = [
-    { key: 'inv', header: 'No. nota', cardRole: 'title', render: (tx) => <span className="font-medium">{tx.invoiceNumber}</span> },
+    { key: 'inv', header: 'No. nota', cardRole: 'title', render: (tx) => <span className="font-semibold text-ink">{tx.invoiceNumber}</span> },
     { key: 'time', header: 'Waktu', render: (tx) => formatDateTimeID(tx.createdAt) },
     { key: 'customer', header: 'Pelanggan', render: (tx) => tx.customerName },
     { key: 'items', header: 'Item', align: 'right', render: (tx) => tx.items.length },
-    { key: 'total', header: 'Total', align: 'right', render: (tx) => formatRupiah(tx.totalRevenue) },
+    { key: 'total', header: 'Total', align: 'right', render: (tx) => <span className="font-bold text-ink">{formatRupiah(tx.totalRevenue)}</span> },
     ...(permissions.canViewCogs
-      ? ([{ key: 'profit', header: 'Laba kotor', align: 'right', render: (tx: Transaction) => formatRupiah(tx.grossProfit) }] as const)
+      ? ([{ key: 'profit', header: 'Laba kotor', align: 'right', render: (tx: Transaction) => <span className="font-semibold text-mint-ink">{formatRupiah(tx.grossProfit)}</span> }] as const)
       : []),
     {
       key: 'ret',
@@ -63,7 +63,7 @@ export function TransactionHistory({ onShowReceipt }: { onShowReceipt: (transact
         const count = returnCountByTx.get(tx.id) ?? 0;
         const remaining = returnableByTx.get(tx.id) ?? 0;
         if (count === 0) {
-          return <span className="text-slate-400">—</span>;
+          return <span className="text-ink-secondary">—</span>;
         }
         return <Badge tone={remaining === 0 ? 'neutral' : 'warning'}>{remaining === 0 ? 'Retur penuh' : `${count} retur`}</Badge>;
       },
@@ -73,7 +73,7 @@ export function TransactionHistory({ onShowReceipt }: { onShowReceipt: (transact
       header: 'Aksi',
       cardRole: 'actions',
       render: (tx) => (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           <Button compact onClick={() => onShowReceipt(tx.id)} aria-label={`Lihat nota ${tx.invoiceNumber}`}>
             Nota
           </Button>

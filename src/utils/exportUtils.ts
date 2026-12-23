@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION, type InventoryState } from '../types/inventory.ts';
 import { computeMetrics } from './inventoryEngine.ts';
-import { validateInventoryState } from './storage.ts';
+import { validateInventoryStateDetailed } from './storage.ts';
 
 const UTF8_BOM = '\uFEFF';
 const PLAIN_NUMBER_REGEX = /^-?\d+(\.\d+)?$/;
@@ -166,12 +166,10 @@ export function parseAndValidateBackupJson(jsonText: string): ParseBackupResult 
   }
 
   const candidateState = 'state' in record ? record.state : record;
-  if (!validateInventoryState(candidateState)) {
-    return {
-      ok: false,
-      error: 'Struktur data inventori pada file backup tidak lengkap atau mengandung nilai tidak valid.',
-    };
+  const validated = validateInventoryStateDetailed(candidateState);
+  if (!validated.ok) {
+    return { ok: false, error: validated.error };
   }
 
-  return { ok: true, state: candidateState };
+  return { ok: true, state: validated.state };
 }

@@ -1,25 +1,44 @@
 import { Suspense, lazy, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AlertTriangle,
   ArrowRight,
+  Box,
   CalendarClock,
+  ClipboardCheck,
   ClipboardList,
   FileBarChart2,
   FileSpreadsheet,
   Lock,
+  Package,
   PackageCheck,
+  PackagePlus,
+  PlusCircle,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
   TrendingUp,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import { useNav } from '../../state/NavContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
-import { addDaysIso, formatDateID, formatDateTimeID, formatDualUnit, formatInteger, formatRupiah } from '../../utils/format.ts';
+import {
+  formatDateID,
+  formatDateTimeID,
+  formatDualUnit,
+  formatInteger,
+  formatRupiah,
+} from '../../utils/format.ts';
 import { getExpiredBatches, isBatchSellable } from '../../utils/inventoryEngine.ts';
-import { buildDailyRevenueSeries, describeBatch, LEDGER_META } from '../../utils/presentation.ts';
+import {
+  buildDailyRevenueSeries,
+  computePeriodKpiSummary,
+  describeBatch,
+  LEDGER_META,
+} from '../../utils/presentation.ts';
 import {
   formatDaysOfInventory,
   getFefoPromoSuggestions,
@@ -37,6 +56,8 @@ import {
   StaggerItem,
 } from '../ui/MotionPrimitives.tsx';
 import { TabPanel, Tabs } from '../ui/Tabs.tsx';
+import { InventoryDonutChart } from './InventoryDonutChart.tsx';
+import type { CategoryCompositionSlice } from './InventoryDonutChart.tsx';
 
 const TrendChart = lazy(() =>
   import('./TrendChart.tsx').then((m) => ({ default: m.TrendChart })),
@@ -51,39 +72,77 @@ const MarginRescueModal = lazy(() =>
   import('./MarginRescueModal.tsx').then((m) => ({ default: m.MarginRescueModal })),
 );
 
+type KpiTheme = 'tangerine' | 'lavender' | 'sky' | 'mint';
+
+const KPI_THEMES: Record<
+  KpiTheme,
+  { iconBox: string; cornerGlow: string; noteHover: string }
+> = {
+  tangerine: {
+    iconBox: 'bg-accent-soft text-accent-accessible border-[#FED7AA]',
+    cornerGlow: 'radial-gradient(85% 75% at 100% 100%, rgba(244, 123, 53, 0.13) 0%, rgba(244, 123, 53, 0) 70%)',
+    noteHover: 'group-hover:text-accent-accessible',
+  },
+  lavender: {
+    iconBox: 'bg-lavender-soft text-lavender-ink border-[#DDD6FE]',
+    cornerGlow: 'radial-gradient(85% 75% at 100% 100%, rgba(167, 139, 250, 0.16) 0%, rgba(167, 139, 250, 0) 70%)',
+    noteHover: 'group-hover:text-lavender-ink',
+  },
+  sky: {
+    iconBox: 'bg-sky-soft text-sky-ink border-[#BFDBFE]',
+    cornerGlow: 'radial-gradient(85% 75% at 100% 100%, rgba(96, 165, 250, 0.16) 0%, rgba(96, 165, 250, 0) 70%)',
+    noteHover: 'group-hover:text-sky-ink',
+  },
+  mint: {
+    iconBox: 'bg-mint-soft text-mint-ink border-[#B8E5D3]',
+    cornerGlow: 'radial-gradient(85% 75% at 100% 100%, rgba(101, 185, 154, 0.17) 0%, rgba(101, 185, 154, 0) 70%)',
+    noteHover: 'group-hover:text-mint-ink',
+  },
+};
+
 interface KpiProps {
   icon: LucideIcon;
   label: string;
   value: number;
   format: (n: number) => string;
   note: string;
-  accentClass: string;
+  theme: KpiTheme;
   onClick: () => void;
 }
 
-function KpiCard({ icon: Icon, label, value, format, note, accentClass, onClick }: KpiProps) {
+function KpiCard({ icon: Icon, label, value, format, note, theme, onClick }: KpiProps) {
+  const palette = KPI_THEMES[theme];
   return (
-    <SpotlightCard interactive className="h-full">
+    <SpotlightCard interactive className="h-full overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ background: palette.cornerGlow }}
+      />
       <button
         type="button"
         onClick={onClick}
-        className="group flex h-full min-h-32 w-full flex-col items-start justify-between gap-2.5 rounded-2xl p-5 text-left"
+        className="group relative z-10 flex size-full min-h-31.5 cursor-pointer items-start gap-3.5 rounded-2xl p-4 text-left sm:p-5"
       >
-        <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold tracking-wide text-slate-200">
-          <span>{label}</span>
-          <span className={`inline-flex size-8 shrink-0 items-center justify-center rounded-xl border ${accentClass}`}>
-            <Icon aria-hidden="true" className="size-4" />
+        <span
+          className={`mt-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-xl border ${palette.iconBox}`}
+        >
+          <Icon aria-hidden="true" className="size-5" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+          <span className="text-xs font-semibold text-[#5B5B73]">{label}</span>
+          <span className="truncate text-lg font-extrabold tracking-tight tabular-nums text-ink sm:text-2xl">
+            <CountUpNumber value={value} format={format} />
           </span>
-        </span>
-        <span className="text-2xl font-bold tracking-tight tabular-nums text-white">
-          <CountUpNumber value={value} format={format} />
-        </span>
-        <span className="flex items-center gap-1 text-xs text-slate-300 transition-colors group-hover:text-indigo-200">
-          {note}
-          <ArrowRight
-            aria-hidden="true"
-            className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
-          />
+          <span
+            className={`mt-0.5 flex items-center gap-1 text-xs font-medium text-[#5B5B73] transition-colors ${palette.noteHover}`}
+          >
+            <span className="truncate">{note}</span>
+            <ArrowRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+            />
+          </span>
         </span>
       </button>
     </SpotlightCard>
@@ -91,6 +150,16 @@ function KpiCard({ icon: Icon, label, value, format, note, accentClass, onClick 
 }
 
 const CHART_RANGES = [7, 14, 30] as const;
+
+interface UnifiedActivityRow {
+  readonly id: string;
+  readonly code: string;
+  readonly kind: 'Penjualan' | 'Pembelian';
+  readonly summary: string;
+  readonly total: number;
+  readonly timestamp: string;
+  readonly targetView: 'kasir' | 'stok-masuk';
+}
 
 export function Dashboard() {
   const { state, metrics, productById } = useInventory();
@@ -101,21 +170,27 @@ export function Dashboard() {
   const [rescueTarget, setRescueTarget] = useState<FefoPromoSuggestion | null>(null);
   const [chartDays, setChartDays] = useState<7 | 14 | 30>(30);
   const [priorityTab, setPriorityTab] = useState<'expiry' | 'restock'>('expiry');
+  const [activityTab, setActivityTab] = useState<'transaksi' | 'ledger'>('transaksi');
 
   const series = useMemo(() => buildDailyRevenueSeries(state, chartDays), [state, chartDays]);
+  const periodKpi = useMemo(() => computePeriodKpiSummary(state, chartDays), [state, chartDays]);
+
   const periodInsights = useMemo(() => {
-    const startDate = addDaysIso(state.referenceDate, -(chartDays - 1));
-    const totalRev = series.reduce((sum, p) => sum + p.revenue, 0);
-    const totalProfit = series.reduce((sum, p) => sum + p.grossProfit, 0);
+    const startDate = periodKpi.startDate;
+    const totalRev = periodKpi.totalRevenue;
+    const totalProfit = periodKpi.grossProfit;
     const txInPeriod = state.transactions.filter(
       (tx) => tx.businessDate >= startDate && tx.businessDate <= state.referenceDate,
     );
-    const txCount = txInPeriod.length;
+    const txCount = periodKpi.transactionCount;
     const avgTx = txCount > 0 ? Math.round(totalRev / txCount) : 0;
-    const marginPct = totalRev > 0 ? (totalProfit / totalRev) * 100 : 0;
+    const marginPct = periodKpi.marginPct;
 
     const paymentCounts = new Map<'TUNAI' | 'QRIS' | 'TRANSFER', number>();
-    const skuAgg = new Map<string, { productId: string; name: string; baseUnit: string; qtyBase: number; revenue: number }>();
+    const skuAgg = new Map<
+      string,
+      { productId: string; name: string; baseUnit: string; qtyBase: number; revenue: number }
+    >();
 
     for (const tx of txInPeriod) {
       paymentCounts.set(tx.paymentMethod, (paymentCounts.get(tx.paymentMethod) ?? 0) + 1);
@@ -138,7 +213,7 @@ export function Dashboard() {
       }
     }
 
-    let dominantPayment: string = '—';
+    let dominantPayment = '—';
     let bestPayCount = 0;
     for (const [method, count] of paymentCounts.entries()) {
       if (count > bestPayCount) {
@@ -161,12 +236,14 @@ export function Dashboard() {
       dominantPayment,
       topSkus: topSkus.map((sku) => ({
         ...sku,
-        sharePct: Math.max(6, Math.round((sku.revenue / Math.max(topMaxRevenue, 1)) * 100)),
+        sharePct: Math.max(8, Math.round((sku.revenue / Math.max(topMaxRevenue, 1)) * 100)),
       })),
     };
-  }, [state.transactions, state.referenceDate, chartDays, series, productById]);
+  }, [state.transactions, state.referenceDate, periodKpi, productById]);
+
   const expired = useMemo(() => getExpiredBatches(state), [state]);
   const promo = useMemo(() => getFefoPromoSuggestions(state), [state]);
+
   const restockItems = useMemo(
     () =>
       metrics.suggestedOrdersBySupplier.flatMap((group) =>
@@ -184,17 +261,32 @@ export function Dashboard() {
     activeProducts > 0
       ? Math.round(((activeProducts - metrics.lowStockProductCount) / activeProducts) * 100)
       : 100;
-  const { sellableBatchCount, totalStockValue } = useMemo(() => {
+
+  const { sellableBatchCount, totalStockValue, categoryComposition } = useMemo(() => {
     let count = 0;
     let value = 0;
+    const catMap = new Map<string, { value: number; skus: Set<string> }>();
     for (const batch of state.batches) {
       if (isBatchSellable(batch, state.referenceDate)) {
         count += 1;
-        value += batch.remainingBaseQty * batch.unitCost;
+        const batchVal = batch.remainingBaseQty * batch.unitCost;
+        value += batchVal;
+        const prod = productById.get(batch.productId);
+        const cat = prod?.category ?? 'Lainnya';
+        const entry = catMap.get(cat) ?? { value: 0, skus: new Set<string>() };
+        entry.value += batchVal;
+        entry.skus.add(batch.productId);
+        catMap.set(cat, entry);
       }
     }
-    return { sellableBatchCount: count, totalStockValue: value };
-  }, [state.batches, state.referenceDate]);
+    const slices: CategoryCompositionSlice[] = Array.from(catMap.entries()).map(([category, info]) => ({
+      category,
+      value: info.value,
+      skuCount: info.skus.size,
+    }));
+    return { sellableBatchCount: count, totalStockValue: value, categoryComposition: slices };
+  }, [state.batches, state.referenceDate, productById]);
+
   const recentLedger = useMemo(
     () =>
       state.ledger
@@ -202,6 +294,47 @@ export function Dashboard() {
         .slice(0, 6),
     [state.ledger],
   );
+
+  const recentTransactions = useMemo<UnifiedActivityRow[]>(() => {
+    const items: UnifiedActivityRow[] = [];
+    if (permissions.allowedViews.includes('kasir')) {
+      for (const tx of state.transactions) {
+        const first = tx.items[0];
+        const extra = tx.items.length > 1 ? ` +${tx.items.length - 1} item` : '';
+        items.push({
+          id: `tx-${tx.id}`,
+          code: tx.invoiceNumber,
+          kind: 'Penjualan',
+          summary: first
+            ? `${first.productName} (${formatInteger(first.inputQty)} ${first.unitName})${extra}`
+            : tx.customerName,
+          total: tx.totalRevenue,
+          timestamp: tx.createdAt,
+          targetView: 'kasir',
+        });
+      }
+    }
+    if (permissions.allowedViews.includes('stok-masuk')) {
+      for (const po of state.purchaseOrders) {
+        const first = po.items[0];
+        items.push({
+          id: `po-${po.id}`,
+          code: po.poNumber,
+          kind: 'Pembelian',
+          summary: first
+            ? `${first.productName} (${formatInteger(first.orderQty)} ${first.unitName})`
+            : 'Penerimaan PO',
+          total: po.totalCost,
+          timestamp: po.createdAt,
+          targetView: 'stok-masuk',
+        });
+      }
+    }
+    return items
+      .toSorted((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+      .slice(0, 6);
+  }, [state.transactions, state.purchaseOrders, permissions.allowedViews]);
+
   const safeBatchPct =
     sellableBatchCount > 0
       ? Math.round(((sellableBatchCount - metrics.expiringSoonBatchCount) / sellableBatchCount) * 100)
@@ -212,47 +345,73 @@ export function Dashboard() {
     { id: 'restock', label: `Stok Menipis (${restockItems.length})` },
   ] as const;
 
+  const activityTabs = [
+    { id: 'transaksi', label: 'Transaksi Terbaru' },
+    { id: 'ledger', label: 'Mutasi Ledger' },
+  ] as const;
+
   return (
     <StaggerContainer key={role} className="flex flex-col gap-5">
-      {/* Ringkasan kesehatan stok ringkas */}
-      <StaggerItem>
-        <SpotlightCard className="px-4 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <LivePulseBadge label="FEFO Aktif" tone="emerald" />
-              <span className="text-sm text-slate-300">
-                <strong className="font-semibold text-white">{formatInteger(state.products.length)}</strong> SKU ·{' '}
-                <strong className="font-semibold text-white">{formatInteger(sellableBatchCount)}</strong> batch layak jual
-              </span>
+      {/* Greeting & Operational Health Hero Strip */}
+      <StaggerItem delayIndex={0}>
+        <SpotlightCard className="overflow-hidden px-5 py-4 sm:px-6 sm:py-5">
+          {/* Aksen arsitektur geometris lembut di sisi kanan banner */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 hidden w-72 opacity-80 lg:block"
+            style={{
+              background:
+                'linear-gradient(125deg, transparent 18%, rgba(167,139,250,0.09) 55%, rgba(244,123,53,0.12) 100%)',
+            }}
+          />
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-[#5B5B73]">
+                  Tanggal Referensi: {formatDateID(state.referenceDate)}
+                </span>
+                <LivePulseBadge label="FEFO Aktif" tone="emerald" />
+              </div>
+              <h2 className="mt-1.5 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+                Selamat Datang, {permissions.label}
+              </h2>
+              <p className="mt-0.5 text-sm text-[#5B5B73]">
+                Pantau penjualan, pembelian, dan{' '}
+                <strong className="font-semibold text-ink">{formatInteger(sellableBatchCount)}</strong> batch
+                persediaan aktif lintas{' '}
+                <strong className="font-semibold text-ink">{formatInteger(state.products.length)}</strong> SKU
+                secara real-time.
+              </p>
             </div>
+
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2.5">
                 <ProgressRing
                   percent={stockHealthPct}
-                  size={42}
-                  colorClass="stroke-emerald-400"
+                  size={44}
+                  colorClass="stroke-mint-strong"
                   label={`Kesehatan stok ${stockHealthPct}%`}
                 />
                 <div className="text-xs">
-                  <p className="font-semibold text-slate-100">Stok Aman</p>
-                  <p className="text-slate-300">Di atas batas minimum</p>
+                  <p className="font-bold text-ink">Stok Aman</p>
+                  <p className="text-[#5B5B73]">Di atas batas ROP</p>
                 </div>
               </div>
               <div className="flex items-center gap-2.5">
                 <ProgressRing
                   percent={safeBatchPct}
-                  size={42}
-                  colorClass="stroke-cyan-400"
+                  size={44}
+                  colorClass="stroke-[#3B82F6]"
                   label={`Batch aman di atas 30 hari ${safeBatchPct}%`}
                 />
                 <div className="text-xs">
-                  <p className="font-semibold text-slate-100">Masa Simpan</p>
-                  <p className="text-slate-300">&gt; 30 hari exp</p>
+                  <p className="font-bold text-ink">Masa Simpan</p>
+                  <p className="text-[#5B5B73]">&gt; 30 hari exp</p>
                 </div>
               </div>
               {permissions.canViewCogs ? (
-                <Button compact onClick={() => setSummaryOpen(true)}>
-                  <FileBarChart2 aria-hidden="true" className="size-4 text-indigo-300" />
+                <Button compact onClick={() => setSummaryOpen(true)} className="w-full sm:w-auto">
+                  <FileBarChart2 aria-hidden="true" className="size-4 text-lavender-ink" />
                   Ringkasan Eksekutif
                 </Button>
               ) : null}
@@ -261,17 +420,17 @@ export function Dashboard() {
         </SpotlightCard>
       </StaggerItem>
 
-      {/* 4-column Bento Grid KPI 3 lapis bersih */}
-      <StaggerItem>
+      {/* 4-Column Semantic KPI Grid */}
+      <StaggerItem delayIndex={1}>
         <section aria-label="Indikator utama" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {permissions.canViewFinancials ? (
             <KpiCard
-              icon={Wallet}
-              label="Omzet"
-              value={metrics.totalRevenue}
+              icon={ShoppingCart}
+              label={`Total Penjualan (${chartDays} hr)`}
+              value={periodKpi.totalRevenue}
               format={formatRupiah}
-              note="Lihat riwayat transaksi"
-              accentClass="border-indigo-400/25 bg-indigo-500/15 text-indigo-300"
+              note={`${formatInteger(periodKpi.transactionCount)} transaksi · Riwayat`}
+              theme="tangerine"
               onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}
             />
           ) : (
@@ -280,8 +439,8 @@ export function Dashboard() {
               label="Kesehatan Stok"
               value={stockHealthPct}
               format={(n) => `${formatInteger(n)}%`}
-              note="SKU aktif di atas batas minimum"
-              accentClass="border-emerald-400/25 bg-emerald-500/15 text-emerald-300"
+              note="SKU aktif di atas batas ROP"
+              theme="mint"
               onClick={() => navigate('katalog')}
             />
           )}
@@ -289,23 +448,23 @@ export function Dashboard() {
           {permissions.canViewCogs ? (
             <KpiCard
               icon={TrendingUp}
-              label="Laba Kotor"
-              value={metrics.grossProfit}
+              label={`Laba Kotor (${chartDays} hr)`}
+              value={periodKpi.grossProfit}
               format={formatRupiah}
-              note="Rincian per transaksi"
-              accentClass="border-emerald-400/25 bg-emerald-500/15 text-emerald-300"
+              note={`Margin ${periodKpi.marginPct.toFixed(1).replace('.', ',')}% (${chartDays} hr) · Rincian`}
+              theme="lavender"
               onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}
             />
           ) : permissions.canViewFinancials ? (
-            <SpotlightCard className="flex h-full min-h-32 flex-col items-start justify-between gap-2.5 rounded-2xl p-5">
-              <span className="flex w-full items-center justify-between text-xs font-semibold tracking-wide text-slate-200">
-                Laba Kotor
-                <span className="inline-flex size-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300">
-                  <Lock aria-hidden="true" className="size-4" />
-                </span>
+            <SpotlightCard className="flex h-full min-h-31.5 items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+              <span className="mt-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-[#F4F3F9] text-[#5B5B73]">
+                <Lock aria-hidden="true" className="size-5" />
               </span>
-              <span className="text-sm font-semibold text-slate-200">Terkunci · Khusus Pemilik</span>
-              <span className="text-xs text-slate-300">Data margin disembunyikan di Mode Kasir</span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="text-xs font-semibold text-[#5B5B73]">Laba Kotor</span>
+                <span className="text-sm font-bold text-ink">Terkunci · Khusus Pemilik</span>
+                <span className="text-xs text-[#5B5B73]">Data margin disembunyikan di Mode Kasir</span>
+              </div>
             </SpotlightCard>
           ) : (
             <KpiCard
@@ -314,47 +473,57 @@ export function Dashboard() {
               value={safeBatchPct}
               format={(n) => `${formatInteger(n)}%`}
               note={`${formatInteger(sellableBatchCount)} batch layak jual`}
-              accentClass="border-cyan-400/25 bg-cyan-500/15 text-cyan-300"
+              theme="sky"
               onClick={() => navigate('kartu-stok', { stockCardTab: 'batch' })}
             />
           )}
 
           <KpiCard
-            icon={PackageCheck}
-            label="Stok Menipis"
-            value={metrics.lowStockProductCount}
-            format={(n) => `${formatInteger(n)} SKU`}
-            note="Lihat daftar perlu restock"
-            accentClass="border-cyan-400/25 bg-cyan-500/15 text-cyan-300"
-            onClick={() => navigate('katalog', { catalogFilter: 'restock' })}
-          />
-          <KpiCard
-            icon={CalendarClock}
-            label="Nilai Stok"
+            icon={Box}
+            label="Nilai Persediaan"
             value={totalStockValue}
             format={formatRupiah}
             note={`Risiko ≤ 30 hr: ${formatRupiah(metrics.atRiskValue)}`}
-            accentClass="border-amber-400/25 bg-amber-500/15 text-amber-300"
+            theme="sky"
             onClick={() => navigate('katalog', { catalogFilter: 'hampir-exp' })}
+          />
+
+          <KpiCard
+            icon={Package}
+            label="Total Produk Aktif"
+            value={activeProducts}
+            format={(n) => `${formatInteger(n)} SKU`}
+            note={
+              metrics.lowStockProductCount > 0
+                ? `${formatInteger(metrics.lowStockProductCount)} SKU perlu restock`
+                : 'Semua SKU aman di atas ROP'
+            }
+            theme="mint"
+            onClick={() =>
+              navigate('katalog', {
+                catalogFilter: metrics.lowStockProductCount > 0 ? 'restock' : 'semua',
+              })
+            }
           />
         </section>
       </StaggerItem>
 
-      {/* Above-the-fold 2 kolom operasional: Grafik Omzet vs Laba + Prioritas Tindakan Hari Ini */}
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        <StaggerItem className="h-full">
-          <SpotlightCard className="flex h-full flex-col gap-4 p-4 md:p-5">
+      {/* Baris Analitik & Aksi Cepat (3 kolom pada desktop xl) */}
+      <StaggerItem delayIndex={2}>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Grafik Tren Omzet vs Laba */}
+          <SpotlightCard className="flex flex-col gap-4 p-4 sm:p-5 lg:col-span-12 xl:col-span-6">
             {permissions.canViewFinancials ? (
               <>
                 <div className="flex flex-1 flex-col">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h2 id="trend-title" className="text-base font-semibold text-white">
-                      {permissions.canViewCogs ? 'Tren Omzet vs Laba Kotor' : 'Tren Omzet Penjualan'}
+                    <h2 id="trend-title" className="text-base font-bold text-ink">
+                      {permissions.canViewCogs ? 'Tren Penjualan & Laba Kotor' : 'Tren Penjualan Harian'}
                     </h2>
                     <div
                       role="group"
                       aria-label="Rentang waktu grafik"
-                      className="inline-flex gap-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-0.5"
+                      className="inline-flex gap-1 rounded-xl border border-border bg-surface-subtle p-0.5"
                     >
                       {CHART_RANGES.map((days) => (
                         <button
@@ -362,10 +531,10 @@ export function Dashboard() {
                           type="button"
                           aria-pressed={chartDays === days}
                           onClick={() => setChartDays(days)}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                             chartDays === days
-                              ? 'bg-indigo-500/30 text-white ring-1 ring-indigo-400/40'
-                              : 'text-slate-300 hover:text-white'
+                              ? 'bg-white text-sidebar shadow-xs ring-1 ring-[#E8E7F0]'
+                              : 'text-[#5B5B73] hover:text-ink'
                           }`}
                         >
                           {days} Hari
@@ -373,110 +542,379 @@ export function Dashboard() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex min-h-[260px] flex-1 flex-col">
+                  <div className="flex min-h-51.25 flex-1 flex-col">
                     <Suspense
-                      fallback={<div className="skeleton-shimmer min-h-[260px] w-full flex-1 rounded-xl" aria-hidden="true" />}
+                      fallback={
+                        <div className="skeleton-shimmer min-h-51.25 w-full flex-1 rounded-xl" aria-hidden="true" />
+                      }
                     >
                       <TrendChart points={series} showProfit={permissions.canViewCogs} />
                     </Suspense>
                   </div>
                 </div>
 
-                {/* Blok pelengkap bawah grafik: 3 Mini-Metrik + Top 3 Kontributor Omzet */}
-                <div className="flex flex-col gap-4 border-t border-white/10 pt-4">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
-                      <p className="text-[11px] font-medium text-slate-300">Margin Kotor</p>
-                      {permissions.canViewCogs ? (
-                        <p className="mt-0.5 text-base font-bold tabular-nums text-emerald-300">
-                          {periodInsights.marginPct.toFixed(1).replace('.', ',')}%
-                        </p>
-                      ) : (
-                        <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-slate-300">
-                          <Lock aria-hidden="true" className="size-3" />
-                          Terkunci
-                        </p>
-                      )}
-                    </div>
-                    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
-                      <p className="text-[11px] font-medium text-slate-300">Rata-rata Transaksi</p>
-                      <p className="mt-0.5 text-base font-bold tabular-nums text-white">
-                        {formatRupiah(periodInsights.avgTx)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
-                      <p className="text-[11px] font-medium text-slate-300">Transaksi ({chartDays} Hr)</p>
-                      <p className="mt-0.5 text-base font-bold tabular-nums text-indigo-200">
-                        {formatInteger(periodInsights.txCount)}{' '}
-                        <span className="text-xs font-medium text-slate-300">
-                          · {periodInsights.dominantPayment}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300">
-                        Kontributor Omzet Teratas (Top 3 SKU)
-                      </h3>
-                      <span className="text-[11px] text-slate-300">{chartDays} hari terakhir</span>
-                    </div>
-                    {periodInsights.topSkus.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-white/10 px-3 py-2 text-xs text-slate-300">
-                        Belum ada transaksi penjualan tercatat pada periode {chartDays} hari ini.
+                {/* 3 Mini-Metrik Ringkas sejajar */}
+                <div className="grid grid-cols-1 gap-2 border-t border-[#EFEFF6] pt-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2">
+                    <p className="text-[11px] font-semibold text-[#5B5B73]">Margin Kotor</p>
+                    {permissions.canViewCogs ? (
+                      <p className="mt-0.5 text-sm font-extrabold tabular-nums text-mint-ink">
+                        {periodInsights.marginPct.toFixed(1).replace('.', ',')}%
                       </p>
                     ) : (
-                      <ul className="flex flex-col gap-2">
-                        {periodInsights.topSkus.map((sku, idx) => (
-                          <li key={sku.productId} className="flex flex-col gap-1">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="min-w-0 truncate font-medium text-slate-100">
-                                <span className="mr-1.5 text-indigo-300">#{idx + 1}</span>
-                                {sku.name}
-                              </span>
-                              <span className="shrink-0 tabular-nums text-slate-200">
-                                <span className="mr-2 text-slate-300">
-                                  {formatInteger(sku.qtyBase)} {sku.baseUnit}
-                                </span>
-                                <strong className="font-semibold text-white">{formatRupiah(sku.revenue)}</strong>
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]" aria-hidden="true">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-cyan-400"
-                                style={{ width: `${sku.sharePct}%` }}
-                              />
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[#5B5B73]">
+                        <Lock aria-hidden="true" className="size-3" />
+                        Terkunci
+                      </p>
                     )}
+                  </div>
+                  <div className="rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2">
+                    <p className="text-[11px] font-semibold text-[#5B5B73]">Rata-rata Transaksi</p>
+                    <p className="mt-0.5 text-sm font-extrabold tabular-nums text-ink">
+                      {formatRupiah(periodInsights.avgTx)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2">
+                    <p className="text-[11px] font-semibold text-[#5B5B73]">Transaksi ({chartDays} Hr)</p>
+                    <p className="mt-0.5 text-sm font-extrabold tabular-nums text-sidebar">
+                      {formatInteger(periodInsights.txCount)}{' '}
+                      <span className="text-xs font-medium text-[#5B5B73]">
+                        · {periodInsights.dominantPayment}
+                      </span>
+                    </p>
                   </div>
                 </div>
               </>
             ) : (
-              <div className="flex h-full min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-[#0B0E17]/60 p-6 text-center">
-                <span className="inline-flex size-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300">
+              <div className="flex h-full min-h-60 flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-[#D8D6E6] bg-[#FAFAFE] p-6 text-center">
+                <span className="inline-flex size-11 items-center justify-center rounded-xl border border-border bg-white text-[#5B5B73] shadow-xs">
                   <Lock aria-hidden="true" className="size-5" />
                 </span>
-                <h2 className="text-sm font-semibold text-white">Grafik Finansial Terkunci (Mode Gudang)</h2>
-                <p className="max-w-sm text-xs text-slate-300">
-                  Data omzet dan laba kotor hanya ditampilkan untuk peran Pemilik/Kasir. Fokus Mode Gudang diarahkan pada kesehatan batch, ROP, dan Kartu Stok.
+                <h2 className="text-sm font-bold text-ink">Grafik Finansial Terkunci (Mode Gudang)</h2>
+                <p className="max-w-sm text-xs/relaxed text-[#5B5B73]">
+                  Data omzet dan laba kotor hanya ditampilkan untuk peran Pemilik/Kasir. Fokus Mode Gudang diarahkan
+                  pada kesehatan batch, ROP, dan Kartu Stok.
                 </p>
               </div>
             )}
           </SpotlightCard>
-        </StaggerItem>
 
-        <StaggerItem className="h-full">
-          <SpotlightCard className="flex h-full flex-col gap-3 p-4 md:p-5">
+          {/* Komposisi Persediaan (Live Donut Chart) */}
+          <SpotlightCard className="flex flex-col gap-3 p-4 sm:p-5 lg:col-span-6 xl:col-span-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-ink">Komposisi Persediaan</h2>
+              <Badge tone="brand">{formatInteger(categoryComposition.length)} kat.</Badge>
+            </div>
+            <InventoryDonutChart slices={categoryComposition} totalValue={totalStockValue} />
+          </SpotlightCard>
+
+          {/* Aksi Cepat (2x2 Soft Tinted Grid proporsional + Top Kontributor) */}
+          <SpotlightCard className="flex flex-col justify-between gap-3.5 p-4 sm:p-5 lg:col-span-6 xl:col-span-3">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <Zap aria-hidden="true" className="size-4.5 text-accent" />
+                <h2 className="text-base font-bold text-ink">Aksi Cepat</h2>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {permissions.allowedViews.includes('katalog') ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('katalog')}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#E5DCFE] bg-[#F5F1FF] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#C4B5FD] hover:bg-[#EDE6FF] active:scale-[0.97]"
+                  >
+                    <PlusCircle aria-hidden="true" className="size-5.5 text-lavender-ink" />
+                    <span className="text-xs/tight font-bold text-ink">Katalog Produk</span>
+                  </button>
+                ) : null}
+
+                {permissions.allowedViews.includes('kasir') ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('kasir', { cashierTab: 'jual' })}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#FED7AA] bg-[#FFF4EC] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#FDBA74] hover:bg-[#FFE8D6] active:scale-[0.97]"
+                  >
+                    <ShoppingCart aria-hidden="true" className="size-5.5 text-accent-accessible" />
+                    <span className="text-xs/tight font-bold text-ink">Buat Penjualan</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('kartu-stok', { stockCardTab: 'opname' })}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#FED7AA] bg-[#FFF4EC] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#FDBA74] hover:bg-[#FFE8D6] active:scale-[0.97]"
+                  >
+                    <ClipboardCheck aria-hidden="true" className="size-5.5 text-accent-accessible" />
+                    <span className="text-xs/tight font-bold text-ink">Stock Opname</span>
+                  </button>
+                )}
+
+                {permissions.allowedViews.includes('stok-masuk') ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('stok-masuk')}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#BFDBFE] bg-[#EDF5FF] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#93C5FD] hover:bg-[#E0EEFF] active:scale-[0.97]"
+                  >
+                    <PackagePlus aria-hidden="true" className="size-5.5 text-sky-ink" />
+                    <span className="text-xs/tight font-bold text-ink">Buat Pembelian</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#BFDBFE] bg-[#EDF5FF] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#93C5FD] hover:bg-[#E0EEFF] active:scale-[0.97]"
+                  >
+                    <Wallet aria-hidden="true" className="size-5.5 text-sky-ink" />
+                    <span className="text-xs/tight font-bold text-ink">Riwayat &amp; Retur</span>
+                  </button>
+                )}
+
+                {permissions.allowedViews.includes('stok-masuk') ? (
+                  <button
+                    type="button"
+                    onClick={() => setDraftPoOpen(true)}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#B8E5D3] bg-[#EAF8F2] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#86D5B7] hover:bg-[#DCF4EA] active:scale-[0.97]"
+                  >
+                    <FileSpreadsheet aria-hidden="true" className="size-5.5 text-mint-ink" />
+                    <span className="text-xs/tight font-bold text-ink">Buat Draf PO</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('katalog', { catalogFilter: 'hampir-exp' })}
+                    className="flex h-22.5 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-[#B8E5D3] bg-[#EAF8F2] p-2.5 text-center transition-[transform,background-color,border-color] duration-150 hover:border-[#86D5B7] hover:bg-[#DCF4EA] active:scale-[0.97]"
+                  >
+                    <CalendarClock aria-hidden="true" className="size-5.5 text-mint-ink" />
+                    <span className="text-xs/tight font-bold text-ink">Cek Batch Exp</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {permissions.canViewFinancials && periodInsights.topSkus.length > 0 ? (
+              <div className="border-t border-[#EFEFF6] pt-3">
+                <p className="mb-2 text-[11px] font-bold text-[#5B5B73]">Top SKU ({chartDays} Hr)</p>
+                <ul className="flex flex-col gap-1.5">
+                  {periodInsights.topSkus.map((sku, idx) => (
+                    <li key={sku.productId} className="flex flex-col gap-0.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="min-w-0 truncate font-semibold text-ink">
+                          <span className="mr-1 text-accent-accessible">#{idx + 1}</span>
+                          {sku.name}
+                        </span>
+                        <strong className="shrink-0 tabular-nums text-ink">{formatRupiah(sku.revenue)}</strong>
+                      </div>
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-[#EFEFF6]" aria-hidden="true">
+                        <div
+                          className="h-full rounded-full bg-linear-to-r from-[#211D49] to-[#F47B35]"
+                          style={{ width: `${sku.sharePct}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2 text-[11px] leading-snug text-[#5B5B73]">
+                Seluruh aksi terhubung langsung ke mesin FEFO dan kartu stok permanen.
+              </p>
+            )}
+          </SpotlightCard>
+        </div>
+      </StaggerItem>
+
+      {/* Baris Operasional Bawah: Transaksi/Ledger Terbaru + Stok Perlu Perhatian */}
+      <StaggerItem delayIndex={3}>
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          {/* Kiri: Transaksi Terbaru & Aktivitas Ledger */}
+          <SpotlightCard className="flex flex-col gap-3 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-white">Prioritas Tindakan Hari Ini</h2>
-              {permissions.allowedViews.includes('stok-masuk') ? (
-                <Button compact onClick={() => setDraftPoOpen(true)}>
-                  <FileSpreadsheet aria-hidden="true" className="size-4 text-indigo-300" />
-                  Buat Draf PO
+              <h2 className="text-base font-bold text-ink">Transaksi &amp; Aktivitas Terbaru</h2>
+              {activityTab === 'transaksi' ? (
+                permissions.allowedViews.includes('kasir') ? (
+                  <Button compact variant="ghost" onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}>
+                    Lihat Semua
+                    <ArrowRight aria-hidden="true" className="size-3.5" />
+                  </Button>
+                ) : null
+              ) : permissions.allowedViews.includes('kartu-stok') ? (
+                <Button compact variant="ghost" onClick={() => navigate('kartu-stok', { stockCardTab: 'ledger' })}>
+                  <ClipboardList aria-hidden="true" className="size-3.5 text-lavender-ink" />
+                  Kartu Stok
+                </Button>
+              ) : null}
+            </div>
+
+            <Tabs
+              tabs={activityTabs}
+              value={activityTab}
+              onChange={(id) => setActivityTab(id === 'ledger' ? 'ledger' : 'transaksi')}
+              label="Aktivitas operasional terbaru"
+              idPrefix="dashboard-activity"
+            />
+
+            {activityTab === 'transaksi' ? (
+              <TabPanel idPrefix="dashboard-activity" id="transaksi">
+                {recentTransactions.length === 0 ? (
+                  <EmptyState
+                    icon={ShoppingBag}
+                    title="Belum ada transaksi tercatat"
+                    description="Transaksi penjualan dan pembelian terbaru akan tampil otomatis di sini."
+                  />
+                ) : (
+                  <>
+                    <div className="hidden overflow-x-auto rounded-xl border border-[#EFEFF6] sm:block">
+                      <table className="w-full border-collapse text-sm">
+                        <caption className="sr-only">Daftar transaksi penjualan dan pembelian terbaru</caption>
+                        <thead className="bg-[#F4F3F9] text-xs font-semibold text-[#5B5B73]">
+                          <tr>
+                            <th scope="col" className="px-3 py-2.5 text-left">
+                              No. Transaksi
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-left">
+                              Jenis
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-left">
+                              Produk / Keterangan
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-right">
+                              Total
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-right">
+                              Waktu
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EFEFF6]">
+                          {recentTransactions.map((row) => (
+                            <tr key={row.id} className="transition-colors hover:bg-surface-hover">
+                              <td className="whitespace-nowrap px-3 py-2.5 font-semibold tabular-nums text-ink">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {row.kind === 'Penjualan' ? (
+                                    <ShoppingCart aria-hidden="true" className="size-3.5 text-accent-accessible" />
+                                  ) : (
+                                    <ShoppingBag aria-hidden="true" className="size-3.5 text-sky-ink" />
+                                  )}
+                                  {row.code}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
+                                <Badge tone={row.kind === 'Penjualan' ? 'success' : 'info'}>{row.kind}</Badge>
+                              </td>
+                              <td className="max-w-56 truncate px-3 py-2.5 text-ink">{row.summary}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums text-ink">
+                                {formatRupiah(row.total)}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums text-[#5B5B73]">
+                                {formatDateTimeID(row.timestamp)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <ul className="flex flex-col gap-2 sm:hidden" aria-label="Daftar transaksi terbaru">
+                      {recentTransactions.map((row) => (
+                        <li
+                          key={row.id}
+                          className="flex flex-col gap-1.5 rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] p-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold tabular-nums text-ink">{row.code}</span>
+                            <Badge tone={row.kind === 'Penjualan' ? 'success' : 'info'}>{row.kind}</Badge>
+                          </div>
+                          <p className="truncate font-medium text-ink">{row.summary}</p>
+                          <div className="flex items-center justify-between gap-2 text-[#5B5B73]">
+                            <span className="tabular-nums">{formatDateTimeID(row.timestamp)}</span>
+                            <strong className="font-bold tabular-nums text-ink">
+                              {formatRupiah(row.total)}
+                            </strong>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </TabPanel>
+            ) : (
+              <TabPanel idPrefix="dashboard-activity" id="ledger">
+                {recentLedger.length === 0 ? (
+                  <EmptyState
+                    icon={ClipboardList}
+                    title="Belum ada aktivitas inventori"
+                    description="Mutasi stok masuk, penjualan, retur, dan opname akan muncul otomatis di sini."
+                  />
+                ) : (
+                  <ul className="divide-y divide-[#EFEFF6]">
+                    {recentLedger.map((entry) => {
+                      const product = productById.get(entry.productId);
+                      const meta = LEDGER_META[entry.type];
+                      const actorRole = entry.actorRole ?? (entry.type === 'JUAL_KELUAR' ? 'Kasir' : 'Gudang');
+                      return (
+                        <li
+                          key={entry.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                            <span className="truncate font-semibold text-ink">
+                              {product?.name ?? entry.productId}
+                            </span>
+                            <span className="text-xs text-[#5B5B73]">
+                              Batch {entry.batchCode} · {entry.referenceCode}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-xs tabular-nums">
+                            <Badge
+                              tone={
+                                actorRole === 'Pemilik' ? 'brand' : actorRole === 'Kasir' ? 'success' : 'warning'
+                              }
+                            >
+                              {actorRole}
+                            </Badge>
+                            <span
+                              className={`font-bold ${
+                                entry.qtyDeltaBase > 0
+                                  ? 'text-mint-ink'
+                                  : entry.qtyDeltaBase < 0
+                                    ? 'text-danger-ink'
+                                    : 'text-[#5B5B73]'
+                              }`}
+                            >
+                              {entry.qtyDeltaBase > 0
+                                ? `+${formatInteger(entry.qtyDeltaBase)}`
+                                : formatInteger(entry.qtyDeltaBase)}{' '}
+                              {product?.baseUnit ?? ''}
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </TabPanel>
+            )}
+          </SpotlightCard>
+
+          {/* Kanan: Stok Perlu Perhatian & Prioritas FEFO */}
+          <SpotlightCard className="flex flex-col gap-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle aria-hidden="true" className="size-4.5 text-accent" />
+                <h2 className="text-base font-bold text-ink">Stok Perlu Perhatian</h2>
+              </div>
+              {permissions.allowedViews.includes('katalog') ? (
+                <Button
+                  compact
+                  variant="ghost"
+                  onClick={() =>
+                    navigate('katalog', {
+                      catalogFilter: priorityTab === 'restock' ? 'restock' : 'hampir-exp',
+                    })
+                  }
+                >
+                  Lihat Semua
+                  <ArrowRight aria-hidden="true" className="size-3.5" />
                 </Button>
               ) : null}
             </div>
@@ -491,186 +929,123 @@ export function Dashboard() {
 
             {priorityTab === 'expiry' ? (
               <TabPanel idPrefix="dashboard-priority" id="expiry">
-                <div className="flex flex-1 flex-col gap-2">
-                {promo.suggestions.length === 0 ? (
-                  <EmptyState
-                    icon={CalendarClock}
-                    title="Tidak ada batch aktif ≤ 30 hari"
-                    description="Semua batch aktif masih memiliki masa simpan lebih dari 30 hari."
-                  />
-                ) : (
-                  <ul className="divide-y divide-white/[0.06]">
-                    {promo.suggestions.map((item) => (
-                      <li key={item.batch.id} className="flex flex-col gap-2 py-2.5">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-slate-100">{item.product.name}</p>
-                            <p className="text-xs text-slate-400">
-                              {item.batch.batchCode} · exp {formatDateID(item.batch.expiryDate)} ·{' '}
-                              {formatDualUnit(item.batch.remainingBaseQty, item.product)} ·{' '}
-                              <strong className="text-slate-100">{formatRupiah(item.atRiskValue)}</strong>
-                            </p>
+                <div className="flex flex-1 flex-col gap-2.5">
+                  {promo.suggestions.length === 0 ? (
+                    <EmptyState
+                      icon={CalendarClock}
+                      title="Tidak ada batch aktif ≤ 30 hari"
+                      description="Semua batch aktif masih memiliki masa simpan lebih dari 30 hari."
+                    />
+                  ) : (
+                    <ul className="flex flex-col gap-2">
+                      {promo.suggestions.map((item) => (
+                        <li
+                          key={item.batch.id}
+                          className="flex flex-col gap-2 rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] p-3 transition-colors hover:border-[#E2DFF0]"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-ink">{item.product.name}</p>
+                              <p className="text-xs text-[#5B5B73]">
+                                {item.batch.batchCode} · exp {formatDateID(item.batch.expiryDate)} ·{' '}
+                                {formatDualUnit(item.batch.remainingBaseQty, item.product)} ·{' '}
+                                <strong className="text-ink">{formatRupiah(item.atRiskValue)}</strong>
+                              </p>
+                            </div>
+                            <Badge tone={item.tone}>{item.daysLeft} hari lagi</Badge>
                           </div>
-                          <Badge tone={item.tone}>{item.daysLeft} hari lagi</Badge>
-                        </div>
-                        {permissions.allowedViews.includes('kasir') ? (
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <Button
-                              compact
-                              onClick={() => navigate('kasir', { cashierTab: 'jual', cashierQuery: item.product.sku })}
-                            >
-                              <ShoppingCart aria-hidden="true" className="size-3.5 text-indigo-300" />
-                              Jual di Kasir
-                            </Button>
-                            <Button variant="ghost" compact onClick={() => setRescueTarget(item)}>
-                              <SlidersHorizontal aria-hidden="true" className="size-3.5 text-cyan-300" />
-                              Simulasi Promo
-                            </Button>
-                          </div>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {expired.length > 0 ? (
-                  <div className="mt-auto rounded-xl border border-rose-500/35 bg-rose-500/12 p-3 text-xs text-rose-200">
-                    <p className="font-semibold">
-                      {formatInteger(expired.length)} batch sudah kedaluwarsa (karantina — blokir jual):
-                    </p>
-                    <ul className="mt-1 list-disc pl-4 text-rose-200/90">
-                      {expired.map((batch) => {
-                        const p = productById.get(batch.productId);
-                        const lbl = describeBatch(batch, state.referenceDate);
-                        return (
-                          <li key={batch.id}>
-                            {p?.name ?? batch.productId} ({batch.batchCode}) — {lbl.text}
-                          </li>
-                        );
-                      })}
+                          {permissions.allowedViews.includes('kasir') ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                compact
+                                onClick={() =>
+                                  navigate('kasir', { cashierTab: 'jual', cashierQuery: item.product.sku })
+                                }
+                              >
+                                <ShoppingCart aria-hidden="true" className="size-3.5 text-accent-accessible" />
+                                Jual di Kasir
+                              </Button>
+                              <Button variant="ghost" compact onClick={() => setRescueTarget(item)}>
+                                <SlidersHorizontal aria-hidden="true" className="size-3.5 text-lavender-ink" />
+                                Simulasi Promo
+                              </Button>
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
                     </ul>
-                    {permissions.allowedViews.includes('kartu-stok') ? (
-                      <div className="mt-2">
-                        <Button compact onClick={() => navigate('kartu-stok', { stockCardTab: 'batch' })}>
-                          Buka karantina & write-off
-                        </Button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
+                  )}
+
+                  {expired.length > 0 ? (
+                    <div className="mt-auto rounded-xl border border-[#FBCACA] bg-danger-soft p-3 text-xs text-danger-ink">
+                      <p className="font-bold">
+                        {formatInteger(expired.length)} batch sudah kedaluwarsa (karantina — blokir jual):
+                      </p>
+                      <ul className="mt-1 list-disc pl-4">
+                        {expired.map((batch) => {
+                          const p = productById.get(batch.productId);
+                          const lbl = describeBatch(batch, state.referenceDate);
+                          return (
+                            <li key={batch.id}>
+                              {p?.name ?? batch.productId} ({batch.batchCode}) — {lbl.text}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {permissions.allowedViews.includes('kartu-stok') ? (
+                        <div className="mt-2">
+                          <Button compact onClick={() => navigate('kartu-stok', { stockCardTab: 'batch' })}>
+                            Buka karantina &amp; write-off
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </TabPanel>
             ) : (
               <TabPanel idPrefix="dashboard-priority" id="restock">
-                <div className="flex flex-1 flex-col gap-2">
-                {restockItems.length === 0 ? (
-                  <EmptyState
-                    icon={PackageCheck}
-                    title="Semua stok aman"
-                    description="Belum ada SKU di bawah reorder point."
-                  />
-                ) : (
-                  <ul className="divide-y divide-white/[0.06]">
-                    {restockItems.map(({ item, group, daysOfInventory }) => (
-                      <li key={item.productId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-100">{item.productName}</p>
-                          <p className="text-xs text-slate-400">
-                            Stok {formatInteger(item.availableStock)} / ROP {formatInteger(item.reorderPoint)} · Est. sisa:{' '}
-                            <strong className="text-slate-200">{formatDaysOfInventory(daysOfInventory)}</strong> ·{' '}
-                            {group.supplierName}
-                          </p>
-                        </div>
-                        <Badge tone="warning">
-                          Saran: {formatInteger(item.suggestedOrderQty)} {item.purchaseUnitName}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {permissions.allowedViews.includes('stok-masuk') ? (
-                  <div className="mt-auto flex flex-wrap gap-2 pt-2">
-                    <Button compact onClick={() => navigate('stok-masuk')}>
-                      Terima stok masuk
-                    </Button>
-                  </div>
-                ) : null}
+                <div className="flex flex-1 flex-col gap-2.5">
+                  {restockItems.length === 0 ? (
+                    <EmptyState
+                      icon={PackageCheck}
+                      title="Semua stok aman"
+                      description="Belum ada SKU di bawah reorder point."
+                    />
+                  ) : (
+                    <ul className="flex flex-col gap-2">
+                      {restockItems.map(({ item, group, daysOfInventory }) => (
+                        <li
+                          key={item.productId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] p-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-ink">{item.productName}</p>
+                            <p className="text-xs text-[#5B5B73]">
+                              Stok {formatInteger(item.availableStock)} / ROP {formatInteger(item.reorderPoint)} · Est.{' '}
+                              <strong className="text-ink">{formatDaysOfInventory(daysOfInventory)}</strong> ·{' '}
+                              {group.supplierName}
+                            </p>
+                          </div>
+                          <Badge tone="danger">
+                            Order {formatInteger(item.suggestedOrderQty)} {item.purchaseUnitName}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {permissions.allowedViews.includes('stok-masuk') ? (
+                    <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                      <Button compact onClick={() => navigate('stok-masuk')}>
+                        Terima stok masuk
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               </TabPanel>
             )}
           </SpotlightCard>
-        </StaggerItem>
-      </div>
-
-      {/* Aktivitas Inventori Terbaru langsung dari Immutable Ledger */}
-      <StaggerItem>
-        <SpotlightCard className="p-4 md:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-white">Aktivitas Inventori Terbaru</h2>
-              <p className="text-xs text-slate-400">
-                6 mutasi terakhir dari Kartu Stok permanen lengkap dengan batch dan peran aktor.
-              </p>
-            </div>
-            {permissions.allowedViews.includes('kartu-stok') ? (
-              <Button compact onClick={() => navigate('kartu-stok', { stockCardTab: 'ledger' })}>
-                <ClipboardList aria-hidden="true" className="size-4 text-indigo-300" />
-                Lihat Semua di Kartu Stok
-              </Button>
-            ) : null}
-          </div>
-
-          {recentLedger.length === 0 ? (
-            <EmptyState
-              icon={ClipboardList}
-              title="Belum ada aktivitas inventori"
-              description="Mutasi stok masuk, penjualan, retur, dan opname akan muncul otomatis di sini."
-            />
-          ) : (
-            <ul className="divide-y divide-white/[0.06]">
-              {recentLedger.map((entry) => {
-                const product = productById.get(entry.productId);
-                const meta = LEDGER_META[entry.type];
-                const actorRole = entry.actorRole ?? (entry.type === 'JUAL_KELUAR' ? 'Kasir' : 'Gudang');
-                return (
-                  <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Badge tone={meta.tone}>{meta.label}</Badge>
-                      <span className="truncate font-medium text-slate-100">
-                        {product?.name ?? entry.productId}
-                      </span>
-                      <span className="text-xs text-slate-400">
-                        Batch {entry.batchCode} · Ref {entry.referenceId}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2.5 text-xs tabular-nums">
-                      <Badge
-                        tone={
-                          actorRole === 'Pemilik' ? 'brand' : actorRole === 'Kasir' ? 'success' : 'warning'
-                        }
-                      >
-                        {actorRole}
-                      </Badge>
-                      <span
-                        className={`font-semibold ${
-                          entry.qtyDeltaBase > 0
-                            ? 'text-emerald-400'
-                            : entry.qtyDeltaBase < 0
-                              ? 'text-rose-400'
-                              : 'text-slate-400'
-                        }`}
-                      >
-                        {entry.qtyDeltaBase > 0 ? `+${formatInteger(entry.qtyDeltaBase)}` : formatInteger(entry.qtyDeltaBase)}{' '}
-                        {product?.baseUnit ?? ''}
-                      </span>
-                      <span className="hidden text-slate-400 sm:inline">{formatDateTimeID(entry.timestamp)}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </SpotlightCard>
+        </div>
       </StaggerItem>
 
       {draftPoOpen ? (

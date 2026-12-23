@@ -62,6 +62,59 @@ export interface DailyPoint {
   transactionCount: number;
 }
 
+export interface PeriodKpiSummary {
+  readonly days: number;
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly totalRevenue: number;
+  readonly grossProfit: number;
+  readonly marginPct: number;
+  readonly transactionCount: number;
+}
+
+/**
+ * DEF-012: Ringkasan KPI periode tunggal (pembilang & penyebut margin selalu berasal
+ * dari rentang tanggal yang sama, tanpa clamping harian, dan aman terhadap pembagian nol).
+ */
+export function computePeriodKpiSummary(
+  state: InventoryState,
+  days = 30,
+  referenceDate: string = state.referenceDate,
+): PeriodKpiSummary {
+  const safeDays = Math.max(1, Math.trunc(days));
+  const startDate = addDaysIso(referenceDate, -(safeDays - 1));
+  let totalRevenue = 0;
+  let grossProfit = 0;
+  let transactionCount = 0;
+
+  for (const tx of state.transactions) {
+    if (tx.businessDate >= startDate && tx.businessDate <= referenceDate) {
+      totalRevenue += tx.totalRevenue;
+      grossProfit += tx.grossProfit;
+      transactionCount += 1;
+    }
+  }
+  for (const ret of state.returns) {
+    if (ret.businessDate >= startDate && ret.businessDate <= referenceDate) {
+      totalRevenue -= ret.refundAmount;
+      const profitDelta =
+        ret.condition === 'SELLABLE' ? ret.refundAmount - ret.cogsReversed : ret.refundAmount;
+      grossProfit -= profitDelta;
+    }
+  }
+
+  const marginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+  return {
+    days: safeDays,
+    startDate,
+    endDate: referenceDate,
+    totalRevenue,
+    grossProfit,
+    marginPct,
+    transactionCount,
+  };
+}
+
 /** Omzet & laba kotor bersih harian (penjualan dikurangi retur) untuk `days` hari berakhir di `referenceDate`. */
 export function buildDailyRevenueSeries(
   state: InventoryState,

@@ -109,7 +109,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const [sandboxRole, setSandboxRole] = useState<UserRole>(loadStoredRole);
 
-  const isRoleLockedByAuth = auth.status === 'authenticated' && auth.user !== null;
+  const isRoleLockedByAuth = auth.user !== null;
   const effectiveRole: UserRole =
     isRoleLockedByAuth && auth.user ? auth.user.appRole : sandboxRole;
   const dbRole: DbRole =

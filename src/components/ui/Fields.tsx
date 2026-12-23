@@ -38,12 +38,12 @@ function FieldFrame({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-slate-200">
+      <label htmlFor={id} className="text-sm font-medium text-ink">
         {chrome.label}
-        {chrome.required ? <span className="ml-1 font-normal text-slate-400">(wajib)</span> : null}
+        {chrome.required ? <span className="ml-1 font-normal text-[#5B5B73]">(wajib)</span> : null}
       </label>
       {chrome.hint ? (
-        <p id={hintId} className="text-xs text-slate-400">
+        <p id={hintId} className="text-xs text-[#5B5B73]">
           {chrome.hint}
         </p>
       ) : null}
@@ -51,8 +51,8 @@ function FieldFrame({
       {chrome.hideError ? null : (
         <div id={errId} aria-live="polite">
           {chrome.error ? (
-            <p className="mt-0.5 flex items-start gap-1 text-sm text-rose-300">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-rose-400" />
+            <p className="mt-0.5 flex items-start gap-1 text-sm font-medium text-danger-ink">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
               <span>{chrome.error}</span>
             </p>
           ) : null}
@@ -189,12 +189,12 @@ export function CheckboxField({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <label className="inline-flex min-h-11 items-center gap-2 text-sm text-slate-200">
+    <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-ink">
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="size-5 accent-indigo-500"
+        className="size-5 accent-accent-accessible"
       />
       {label}
     </label>

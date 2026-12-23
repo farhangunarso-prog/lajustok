@@ -1,11 +1,12 @@
 import { Suspense, lazy, useMemo, useState } from 'react';
-import { Building2, FileSpreadsheet, PackagePlus } from 'lucide-react';
+import { Building2, FileSpreadsheet, PackagePlus, Phone, Truck } from 'lucide-react';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import { useNav } from '../../state/NavContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
 import type { PurchaseOrder } from '../../types/inventory.ts';
 import { formatDateID, formatDualUnit, formatInteger, formatRupiah } from '../../utils/format.ts';
 import { receivePO } from '../../utils/inventoryEngine.ts';
+import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -134,7 +135,7 @@ export function StockIn() {
   const history = useMemo(() => state.purchaseOrders.toReversed().slice(0, 50), [state.purchaseOrders]);
 
   const columns: readonly Column<PurchaseOrder>[] = [
-    { key: 'po', header: 'No. PO', cardRole: 'title', render: (po) => <span className="font-medium">{po.poNumber}</span> },
+    { key: 'po', header: 'No. PO', cardRole: 'title', render: (po) => <span className="font-semibold text-ink">{po.poNumber}</span> },
     { key: 'date', header: 'Tanggal', render: (po) => formatDateID(po.businessDate) },
     { key: 'supplier', header: 'Supplier', render: (po) => supplierById.get(po.supplierId)?.name ?? po.supplierId },
     {
@@ -144,8 +145,8 @@ export function StockIn() {
         const item = po.items[0];
         return item ? (
           <span>
-            {item.productName}
-            <span className="block text-xs text-slate-400">
+            <span className="font-medium text-ink">{item.productName}</span>
+            <span className="block text-xs text-[#5B5B73]">
               {item.batchCode} · exp {formatDateID(item.expiryDate)}
             </span>
           </span>
@@ -164,26 +165,27 @@ export function StockIn() {
         return item && p ? formatDualUnit(item.baseQty, p) : '-';
       },
     },
-    { key: 'total', header: 'Total', align: 'right', render: (po) => formatRupiah(po.totalCost) },
+    { key: 'total', header: 'Total', align: 'right', render: (po) => <span className="font-bold text-ink">{formatRupiah(po.totalCost)}</span> },
   ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5 text-xs text-slate-300">
+    <div className="flex flex-col gap-5">
+      {/* Baris Alur Penerimaan & Aksi Cepat PO */}
+      <div className="enterprise-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-[#5B5B73]">
         <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <li className="font-medium text-slate-100">1. Pilih Produk</li>
-          <li aria-hidden="true" className="text-slate-500">→</li>
-          <li className="font-medium text-slate-100">2. Isi Jumlah, Satuan &amp; Kedaluwarsa</li>
-          <li aria-hidden="true" className="text-slate-500">→</li>
-          <li className="font-medium text-slate-100">3. Simpan Stok</li>
+          <li className="font-semibold text-ink">1. Pilih Pemasok &amp; Produk</li>
+          <li aria-hidden="true" className="text-[#A4A1BC]">→</li>
+          <li className="font-semibold text-ink">2. Isi Jumlah, Satuan &amp; Kedaluwarsa</li>
+          <li aria-hidden="true" className="text-[#A4A1BC]">→</li>
+          <li className="font-semibold text-ink">3. Simpan Batch ke Kartu Stok</li>
         </ol>
         <div className="flex flex-wrap items-center gap-2">
           <Button compact onClick={() => setSupplierModalOpen(true)}>
-            <Building2 aria-hidden="true" className="size-4" />
+            <Building2 aria-hidden="true" className="size-4 text-sky-ink" />
             Tambah Supplier
           </Button>
           <Button compact onClick={() => setDraftPoOpen(true)}>
-            <FileSpreadsheet aria-hidden="true" className="size-4 text-indigo-300" />
+            <FileSpreadsheet aria-hidden="true" className="size-4 text-lavender-ink" />
             Draf PO ({formatInteger(metrics.lowStockProductCount)} menipis)
           </Button>
         </div>
@@ -191,7 +193,7 @@ export function StockIn() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <Card aria-labelledby="po-form-title" className="self-start">
-          <h2 id="po-form-title" className="mb-3 text-base font-semibold text-slate-100">
+          <h2 id="po-form-title" className="mb-3.5 text-base font-bold text-ink">
             Terima Barang (PO)
           </h2>
           <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -246,7 +248,10 @@ export function StockIn() {
                 ))}
               </SelectField>
             </div>
-            <p role="status" className="rounded-lg bg-indigo-500/16 px-3 py-2 text-sm text-indigo-200">
+            <p
+              role="status"
+              className="rounded-xl border border-[#BFDBFE] bg-sky-soft px-3 py-2 text-sm font-medium text-sky-ink"
+            >
               {product && qtyNumber > 0 && factor > 0
                 ? `Konversi: ${formatInteger(qtyNumber)} ${form.unitName} = ${formatInteger(baseQtyPreview)} ${product.baseUnit}`
                 : 'Pratinjau konversi satuan dasar muncul setelah produk, jumlah, dan satuan diisi.'}
@@ -292,25 +297,70 @@ export function StockIn() {
           </form>
         </Card>
 
-        <section aria-labelledby="po-history-title" className="min-w-0">
-          <h2 id="po-history-title" className="mb-3 text-base font-semibold text-slate-100">
-            Riwayat Stok Masuk
-          </h2>
-          {history.length === 0 ? (
-            <EmptyState
-              icon={PackagePlus}
-              title="Belum ada stok masuk"
-              description="Isi formulir di samping untuk mencatat penerimaan barang pertama."
-            />
-          ) : (
-            <ResponsiveTable
-              caption="Riwayat penerimaan PO"
-              columns={columns}
-              rows={history}
-              rowKey={(po) => po.id}
-            />
-          )}
-        </section>
+        <div className="flex min-w-0 flex-col gap-5">
+          {/* Daftar Pemasok Aktif nyata */}
+          <Card aria-labelledby="suppliers-list-title">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="suppliers-list-title" className="text-base font-bold text-ink">
+                Direktori Pemasok Aktif ({formatInteger(state.suppliers.length)})
+              </h2>
+              <Badge tone="info">Terhubung ke Draf PO</Badge>
+            </div>
+            <ul className="grid gap-2.5 sm:grid-cols-2">
+              {state.suppliers.map((sup) => {
+                const selected = sup.id === form.supplierId;
+                return (
+                  <li key={sup.id}>
+                    <button
+                      type="button"
+                      onClick={() => patch({ supplierId: sup.id, productId: '', unitName: '', unitCost: '' })}
+                      className={`flex w-full cursor-pointer flex-col gap-1 rounded-xl border p-3 text-left transition-colors ${
+                        selected
+                          ? 'border-accent-accessible bg-[#FFF8F3]'
+                          : 'border-[#EFEFF6] bg-[#FAFAFE] hover:border-[#D8D6E6] hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-bold text-ink">{sup.name}</span>
+                        <Badge tone={selected ? 'warning' : 'neutral'}>{sup.code}</Badge>
+                      </div>
+                      <p className="flex items-center gap-3 text-[11px] text-[#5B5B73]">
+                        <span className="inline-flex items-center gap-1">
+                          <Truck aria-hidden="true" className="size-3" />
+                          Lead time {sup.leadTimeDays} hr
+                        </span>
+                        <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                          <Phone aria-hidden="true" className="size-3 shrink-0" />
+                          <span className="truncate">{sup.contactName}</span>
+                        </span>
+                      </p>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+
+          <section aria-labelledby="po-history-title" className="min-w-0">
+            <h2 id="po-history-title" className="mb-3 text-base font-bold text-ink">
+              Riwayat Stok Masuk
+            </h2>
+            {history.length === 0 ? (
+              <EmptyState
+                icon={PackagePlus}
+                title="Belum ada stok masuk"
+                description="Isi formulir di samping untuk mencatat penerimaan barang pertama."
+              />
+            ) : (
+              <ResponsiveTable
+                caption="Riwayat penerimaan PO"
+                columns={columns}
+                rows={history}
+                rowKey={(po) => po.id}
+              />
+            )}
+          </section>
+        </div>
       </div>
 
       {draftPoOpen ? (

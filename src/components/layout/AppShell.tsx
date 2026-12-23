@@ -1,34 +1,45 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
+  Bell,
+  CalendarClock,
   Check,
   ChevronDown,
+  ClipboardCheck,
   ClipboardList,
-  KeyRound,
+  FileBarChart2,
+  Layers,
   LayoutDashboard,
   ListChecks,
-  Loader2,
-  LogOut,
+  Menu,
   Package,
   PackagePlus,
   PanelLeftClose,
   PanelLeftOpen,
+  ReceiptText,
+  Search,
   Settings,
   ShoppingCart,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
-import { useAuth } from '../../state/AuthContext.tsx';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import { useNav } from '../../state/NavContext.tsx';
+import type { NavParams } from '../../state/NavContext.tsx';
 import { ROLE_MATRIX, useRole } from '../../state/RoleContext.tsx';
-import type { DbRole } from '../../services/supabaseClient.ts';
 import type { UserRole, ViewId } from '../../types/ui.ts';
-import { evaluateJudgeGuideProgress } from '../../utils/phase3Helpers.ts';
+import { formatInteger, formatRupiah } from '../../utils/format.ts';
+import { evaluateJudgeGuideProgress, getFefoPromoSuggestions } from '../../utils/phase3Helpers.ts';
+import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
-import { AmbientBackdrop } from '../ui/MotionPrimitives.tsx';
+import { Kbd } from '../ui/Kbd.tsx';
+import { Modal } from '../ui/Modal.tsx';
+import { AmbientBackdrop, LajuStokLogo } from '../ui/MotionPrimitives.tsx';
 import { useToast } from '../ui/Toast.tsx';
 
 const JudgeGuideDrawer = lazy(() =>
@@ -37,91 +48,158 @@ const JudgeGuideDrawer = lazy(() =>
 const SettingsModal = lazy(() =>
   import('../settings/SettingsModal.tsx').then((m) => ({ default: m.SettingsModal })),
 );
+const ExecutiveSummaryModal = lazy(() =>
+  import('../dashboard/ExecutiveSummaryModal.tsx').then((m) => ({ default: m.ExecutiveSummaryModal })),
+);
+const BiCopilotDrawer = lazy(() =>
+  import('../copilot/BiCopilotDrawer.tsx').then((m) => ({ default: m.BiCopilotDrawer })),
+);
 
 interface NavItem {
   id: ViewId;
   label: string;
   title: string;
+  section: string;
   icon: LucideIcon;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', title: 'Dashboard Operasional', icon: LayoutDashboard },
-  { id: 'kasir', label: 'Kasir', title: 'Kasir / Transaksi Penjualan', icon: ShoppingCart },
-  { id: 'stok-masuk', label: 'Stok Masuk', title: 'Stok Masuk (Pembelian / PO)', icon: PackagePlus },
-  { id: 'katalog', label: 'Katalog', title: 'Katalog & Multi-Satuan', icon: Package },
-  { id: 'kartu-stok', label: 'Kartu Stok', title: 'Kartu Stok & Batch', icon: ClipboardList },
+  { id: 'dashboard', label: 'Dashboard', title: 'Dashboard Operasional', section: 'Ringkasan', icon: LayoutDashboard },
+  { id: 'kasir', label: 'Kasir', title: 'Kasir / Transaksi Penjualan', section: 'Transaksi', icon: ShoppingCart },
+  { id: 'stok-masuk', label: 'Stok Masuk', title: 'Stok Masuk (Pembelian / PO)', section: 'Transaksi', icon: PackagePlus },
+  { id: 'katalog', label: 'Katalog', title: 'Katalog & Multi-Satuan', section: 'Produk', icon: Package },
+  { id: 'kartu-stok', label: 'Kartu Stok', title: 'Kartu Stok & Batch', section: 'Persediaan', icon: ClipboardList },
 ];
 
-const ROLE_OPTIONS: readonly { id: UserRole; dbRole: DbRole; label: string; initial: string }[] = [
-  { id: 'ADMIN', dbRole: 'pemilik', label: 'Pemilik', initial: 'P' },
-  { id: 'KASIR', dbRole: 'kasir', label: 'Kasir', initial: 'K' },
-  { id: 'GUDANG', dbRole: 'gudang', label: 'Gudang', initial: 'G' },
+const ROLE_OPTIONS: readonly { id: UserRole; label: string; subtitle: string; initial: string }[] = [
+  { id: 'ADMIN', label: 'Pemilik', subtitle: 'Akses Penuh & Finansial', initial: 'PM' },
+  { id: 'KASIR', label: 'Kasir', subtitle: 'Operasional POS & Retur', initial: 'KS' },
+  { id: 'GUDANG', label: 'Gudang', subtitle: 'Stok, Batch & Opname', initial: 'GD' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { view, navigate } = useNav();
-  const { state, session, storageMode, isCloudSyncing, resetDemo } = useInventory();
-  const {
-    user,
-    cloudDemoSwitchEnabled,
-    isSwitchingAccount,
-    switchCloudDemoAccount,
-    signOut,
-    openLoginPreview,
-    exitLocalSandboxToLogin,
-  } = useAuth();
-  const { role, isRoleLockedByAuth, permissions, setRole } = useRole();
+  const { view, params, navigate } = useNav();
+  const { state, metrics, session, storageMode, isCloudSyncing, resetDemo } = useInventory();
+  const { role, permissions, setRole } = useRole();
   const { notify } = useToast();
   const isWideDesktop = useMediaQuery('(min-width: 1280px)');
+
   const [confirmReset, setConfirmReset] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(null);
+  const [openGroups, setOpenGroups] = useState<{ transaksi: boolean; persediaan: boolean }>({
+    transaksi: true,
+    persediaan: true,
+  });
+
   const mainRef = useRef<HTMLElement>(null);
-  const sidebarProfileRef = useRef<HTMLDivElement>(null);
+  const desktopProfileRef = useRef<HTMLDivElement>(null);
   const mobileProfileRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const mobileDrawerRef = useRef<HTMLDialogElement>(null);
+  const quickSearchInputRef = useRef<HTMLInputElement>(null);
   const firstRender = useRef(true);
+  const mobileDrawerTitleId = useId();
 
   const current = NAV_ITEMS.find((item) => item.id === view) ?? NAV_ITEMS[0];
   const currentRoleOption = ROLE_OPTIONS.find((opt) => opt.id === role) ?? ROLE_OPTIONS[0];
   const progress = useMemo(() => evaluateJudgeGuideProgress(state, session), [state, session]);
+  const promoAlerts = useMemo(() => getFefoPromoSuggestions(state), [state]);
+  const alertTotalCount = metrics.lowStockProductCount + promoAlerts.suggestions.length;
 
   const visibleNavItems = useMemo(
     () => NAV_ITEMS.filter((item) => permissions.allowedViews.includes(item.id)),
     [permissions.allowedViews],
   );
 
-  // Pada layar desktop lebar (>= 1280px), sidebar tetap stabil terbuka termasuk saat membuka Kasir.
-  // Pengguna tetap bisa ciutkan/lebarkan secara manual lewat tombol toggle.
+  const can = (target: ViewId) => permissions.allowedViews.includes(target);
+  const hasTransaksiGroup = can('kasir') || can('stok-masuk');
+  const hasPersediaanGroup = can('kartu-stok') || can('katalog');
+
+  // Desktop >= 1280px terbuka stabil; Tablet 768–1279px memulai pada icon-rail ringkas.
   const sidebarCollapsed = manualCollapsed ?? !isWideDesktop;
 
   useEffect(() => {
-    document.title = `${current?.title ?? 'LajuStok'} — LajuStok`;
+    document.title = `${current?.title ?? 'LAJUSTOK'} — LAJUSTOK`;
     if (firstRender.current) {
       firstRender.current = false;
       return;
     }
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     mainRef.current?.focus();
   }, [current]);
 
-  // Tutup popover profil saat klik di luar atau tekan Escape.
+  // Sinkronkan native <dialog> untuk Mobile Navigation Drawer
   useEffect(() => {
-    if (!profileMenuOpen) {
-      return;
+    const dialog = mobileDrawerRef.current;
+    if (!dialog || !mobileDrawerOpen) {
+      return undefined;
+    }
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+      }
+      previous?.focus();
+    };
+  }, [mobileDrawerOpen]);
+
+  // Pintasan global Ctrl+K untuk Quick Search (non-aktif saat di Kasir agar shortcut POS tetap milik Kasir).
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if (view === 'kasir' || document.querySelector('dialog[open]')) {
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setQuickSearchOpen(true);
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [view]);
+
+  useEffect(() => {
+    if (quickSearchOpen) {
+      requestAnimationFrame(() => quickSearchInputRef.current?.focus());
+    } else {
+      setQuickQuery('');
+    }
+  }, [quickSearchOpen]);
+
+  // Tutup popover profil & notifikasi saat klik luar atau Escape.
+  useEffect(() => {
+    if (!profileMenuOpen && !notifOpen) {
+      return undefined;
     }
     function handlePointerDown(event: MouseEvent) {
       const target = event.target as Node;
-      const inSidebar = sidebarProfileRef.current?.contains(target) ?? false;
-      const inMobile = mobileProfileRef.current?.contains(target) ?? false;
-      if (!inSidebar && !inMobile) {
-        setProfileMenuOpen(false);
+      if (profileMenuOpen) {
+        const inDesktop = desktopProfileRef.current?.contains(target) ?? false;
+        const inMobile = mobileProfileRef.current?.contains(target) ?? false;
+        if (!inDesktop && !inMobile) {
+          setProfileMenuOpen(false);
+        }
+      }
+      if (notifOpen && !(notifRef.current?.contains(target) ?? false)) {
+        setNotifOpen(false);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setProfileMenuOpen(false);
+        setNotifOpen(false);
       }
     }
     document.addEventListener('mousedown', handlePointerDown);
@@ -130,7 +208,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [profileMenuOpen]);
+  }, [profileMenuOpen, notifOpen]);
+
+  function go(target: ViewId, nextParams?: NavParams) {
+    setMobileDrawerOpen(false);
+    setNotifOpen(false);
+    setQuickSearchOpen(false);
+    navigate(target, nextParams);
+  }
 
   function handleReset() {
     resetDemo();
@@ -151,121 +236,333 @@ export function AppShell({ children }: { children: ReactNode }) {
     notify('info', nextPerm.switchToast);
   }
 
-  async function handleCloudAccountSwitch(nextRole: UserRole, nextDbRole: DbRole) {
-    setProfileMenuOpen(false);
-    if (nextRole === role || isSwitchingAccount) {
-      return;
-    }
-    const res = await switchCloudDemoAccount(nextDbRole);
-    if (!res.ok) {
-      notify('error', res.message ?? 'Gagal mengganti akun Cloud Supabase.');
-      return;
-    }
-    const nextPerm = ROLE_MATRIX[nextRole];
-    if (!nextPerm.allowedViews.includes(view)) {
-      navigate(nextPerm.defaultView);
-    }
-    notify('success', `Beralih ke akun ${nextPerm.label}.`);
-  }
+  const quickSearchMatches = useMemo(() => {
+    const q = quickQuery.trim().toLowerCase();
+    const products = state.products
+      .filter(
+        (p) =>
+          p.isActive &&
+          (q === '' || `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q)),
+      )
+      .slice(0, 5);
+    const transactions = can('kasir')
+      ? state.transactions
+          .filter(
+            (tx) =>
+              q !== '' &&
+              `${tx.invoiceNumber} ${tx.customerName}`.toLowerCase().includes(q),
+          )
+          .slice(0, 3)
+      : [];
+    return { products, transactions };
+  }, [quickQuery, state.products, state.transactions, permissions.allowedViews]);
 
-  function renderProfilePopover(placement: 'sidebar' | 'mobile') {
-    const canSwitchRole = !isRoleLockedByAuth || cloudDemoSwitchEnabled;
-    const positionClass =
-      placement === 'sidebar'
-        ? sidebarCollapsed
-          ? 'bottom-0 left-full ml-2 w-60'
-          : 'bottom-full left-0 mb-2 w-full min-w-[14rem]'
-        : 'right-0 top-full mt-2 w-60';
-
+  function renderProfilePopover() {
     return (
       <div
         role="dialog"
         aria-label="Menu akun dan peran"
-        className={`absolute z-50 rounded-2xl border border-white/[0.12] bg-[#131726] p-2 shadow-2xl ${positionClass}`}
+        className="animate-popover-in absolute right-0 top-full z-50 mt-2 w-64 origin-top-right rounded-2xl border border-border bg-white p-2 text-ink shadow-[0_20px_48px_-14px_rgb(23_20_50/0.24)]"
       >
-        {isRoleLockedByAuth && user ? (
-          <div className="mb-1.5 border-b border-white/[0.08] px-2.5 pb-2 pt-1">
-            <p className="truncate text-xs font-semibold text-white" title={user.email}>
-              {user.email}
-            </p>
-            <p className="mt-0.5 text-[11px] text-emerald-300">
-              Online · Supabase RLS ({permissions.label})
-            </p>
-          </div>
-        ) : (
-          <div className="mb-1.5 border-b border-white/[0.08] px-2.5 pb-2 pt-1">
-            <p className="text-xs font-semibold text-white">{permissions.label}</p>
-            <p className="mt-0.5 text-[11px] text-slate-300">Mode Sandbox Lokal</p>
-          </div>
-        )}
+        <div className="mb-1.5 border-b border-[#EFEFF6] px-2.5 pb-2 pt-1">
+          <p className="text-xs font-bold text-ink">{permissions.label}</p>
+          <p className="mt-0.5 text-[11px] text-[#5B5B73]">Mode Sandbox Lokal (Demo)</p>
+        </div>
 
-        {canSwitchRole ? (
-          <div className="mb-1.5">
-            <p className="px-2.5 py-1 text-[11px] font-medium text-slate-400">
-              Ganti Peran Demo
-            </p>
-            <div role="group" aria-label="Ganti peran demo" className="flex flex-col gap-0.5">
-              {ROLE_OPTIONS.map((opt) => {
-                const active = role === opt.id;
-                return (
+        <div>
+          <p className="px-2.5 py-1 text-[11px] font-semibold text-[#5B5B73]">
+            Ganti Peran Demo
+          </p>
+          <div role="group" aria-label="Ganti peran demo" className="flex flex-col gap-0.5">
+            {ROLE_OPTIONS.map((opt) => {
+              const active = role === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleRoleChange(opt.id)}
+                  className={`flex min-h-9 w-full cursor-pointer items-center justify-between rounded-xl px-2.5 text-left text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-accent-soft text-[#B54708]'
+                      : 'text-ink hover:bg-surface-subtle'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {active ? <Check aria-hidden="true" className="size-3.5 text-accent-accessible" /> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function renderExpandedNavList(isMobileDrawer: boolean) {
+    const isDashboardActive = view === 'dashboard';
+    const isKatalogMainActive = view === 'katalog' && params.catalogFilter !== 'restock';
+    const isKasirJualActive = view === 'kasir' && params.cashierTab !== 'riwayat';
+    const isKasirRiwayatActive = view === 'kasir' && params.cashierTab === 'riwayat';
+    const isStokMasukActive = view === 'stok-masuk';
+    const isLedgerActive =
+      view === 'kartu-stok' && (!params.stockCardTab || params.stockCardTab === 'ledger');
+    const isBatchActive = view === 'kartu-stok' && params.stockCardTab === 'batch';
+    const isOpnameActive = view === 'kartu-stok' && params.stockCardTab === 'opname';
+    const isStokKritisActive = view === 'katalog' && params.catalogFilter === 'restock';
+
+    const topItemClass = (active: boolean) =>
+      `group relative flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 ${
+        active
+          ? 'sidebar-nav-active font-semibold text-white'
+          : 'text-[#D6D3EB] hover:bg-white/8 hover:text-white'
+      }`;
+
+    const subItemClass = (active: boolean) =>
+      `group relative flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl pl-8 pr-3 text-[13px] font-medium transition-[background-color,color] duration-150 ${
+        active
+          ? 'bg-white/12 font-semibold text-white'
+          : 'text-[#C5C1DE] hover:bg-white/6 hover:text-white'
+      }`;
+
+    return (
+      <div className="flex flex-col gap-1">
+        {can('dashboard') ? (
+          <button
+            type="button"
+            onClick={() => go('dashboard')}
+            aria-current={isDashboardActive ? 'page' : undefined}
+            className={topItemClass(isDashboardActive)}
+          >
+            <LayoutDashboard aria-hidden="true" className="size-4.5 shrink-0" />
+            <span className="truncate">Dashboard</span>
+          </button>
+        ) : null}
+
+        {can('katalog') ? (
+          <button
+            type="button"
+            onClick={() => go('katalog', { catalogFilter: 'semua' })}
+            aria-current={isKatalogMainActive ? 'page' : undefined}
+            className={topItemClass(isKatalogMainActive)}
+          >
+            <Package aria-hidden="true" className="size-4.5 shrink-0" />
+            <span className="truncate">Katalog Produk</span>
+          </button>
+        ) : null}
+
+        {hasTransaksiGroup ? (
+          <div className="mt-1 flex flex-col">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenGroups((prev) => ({ ...prev, transaksi: !prev.transaksi }))
+              }
+              aria-expanded={openGroups.transaksi}
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/[0.07] hover:text-white"
+            >
+              <span className="flex items-center gap-3">
+                <ReceiptText aria-hidden="true" className="size-4.5 shrink-0 text-accent" />
+                <span>Transaksi</span>
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`size-4 text-[#B8B4D4] transition-transform duration-200 ${
+                  openGroups.transaksi ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            <div className="sidebar-accordion" data-open={openGroups.transaksi}>
+              <div className="flex flex-col gap-0.5 pt-0.5">
+                {can('kasir') ? (
                   <button
-                    key={opt.id}
                     type="button"
-                    disabled={isSwitchingAccount}
-                    aria-pressed={active}
-                    onClick={() => {
-                      if (isRoleLockedByAuth && cloudDemoSwitchEnabled) {
-                        void handleCloudAccountSwitch(opt.id, opt.dbRole);
-                      } else {
-                        handleRoleChange(opt.id);
-                      }
-                    }}
-                    className={`flex min-h-9 w-full items-center justify-between rounded-xl px-2.5 text-left text-xs font-medium transition-colors disabled:opacity-60 ${
-                      active
-                        ? 'bg-indigo-500/24 text-white'
-                        : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'
-                    }`}
+                    onClick={() => go('kasir', { cashierTab: 'jual' })}
+                    aria-current={isKasirJualActive ? 'page' : undefined}
+                    className={subItemClass(isKasirJualActive)}
                   >
-                    <span>{opt.label}</span>
-                    {active ? <Check aria-hidden="true" className="size-3.5 text-indigo-300" /> : null}
+                    <span className="flex items-center gap-2.5 truncate">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 rounded-full transition-colors ${
+                          isKasirJualActive ? 'bg-accent' : 'bg-white/35'
+                        }`}
+                      />
+                      <span className="truncate">Kasir &amp; Penjualan</span>
+                    </span>
                   </button>
-                );
-              })}
+                ) : null}
+                {can('kasir') ? (
+                  <button
+                    type="button"
+                    onClick={() => go('kasir', { cashierTab: 'riwayat' })}
+                    aria-current={isKasirRiwayatActive ? 'page' : undefined}
+                    className={subItemClass(isKasirRiwayatActive)}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 rounded-full transition-colors ${
+                          isKasirRiwayatActive ? 'bg-accent' : 'bg-white/35'
+                        }`}
+                      />
+                      <span className="truncate">Riwayat &amp; Retur</span>
+                    </span>
+                  </button>
+                ) : null}
+                {can('stok-masuk') ? (
+                  <button
+                    type="button"
+                    onClick={() => go('stok-masuk')}
+                    aria-current={isStokMasukActive ? 'page' : undefined}
+                    className={subItemClass(isStokMasukActive)}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 rounded-full transition-colors ${
+                          isStokMasukActive ? 'bg-accent' : 'bg-white/35'
+                        }`}
+                      />
+                      <span className="truncate">Stok Masuk (PO)</span>
+                    </span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-0.5 border-t border-white/[0.08] pt-1.5">
+        {hasPersediaanGroup ? (
+          <div className="mt-1 flex flex-col">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenGroups((prev) => ({ ...prev, persediaan: !prev.persediaan }))
+              }
+              aria-expanded={openGroups.persediaan}
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/[0.07] hover:text-white"
+            >
+              <span className="flex items-center gap-3">
+                <Layers aria-hidden="true" className="size-4.5 shrink-0 text-lavender" />
+                <span>Persediaan</span>
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`size-4 text-[#B8B4D4] transition-transform duration-200 ${
+                  openGroups.persediaan ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            <div className="sidebar-accordion" data-open={openGroups.persediaan}>
+              <div className="flex flex-col gap-0.5 pt-0.5">
+                {can('kartu-stok') ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => go('kartu-stok', { stockCardTab: 'ledger' })}
+                      aria-current={isLedgerActive ? 'page' : undefined}
+                      className={subItemClass(isLedgerActive)}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full transition-colors ${
+                            isLedgerActive ? 'bg-accent' : 'bg-white/35'
+                          }`}
+                        />
+                        <span className="truncate">Kartu Stok</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => go('kartu-stok', { stockCardTab: 'batch' })}
+                      aria-current={isBatchActive ? 'page' : undefined}
+                      className={subItemClass(isBatchActive)}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full transition-colors ${
+                            isBatchActive ? 'bg-accent' : 'bg-white/35'
+                          }`}
+                        />
+                        <span className="truncate">Batch &amp; Kedaluwarsa</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => go('kartu-stok', { stockCardTab: 'opname' })}
+                      aria-current={isOpnameActive ? 'page' : undefined}
+                      className={subItemClass(isOpnameActive)}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full transition-colors ${
+                            isOpnameActive ? 'bg-accent' : 'bg-white/35'
+                          }`}
+                        />
+                        <span className="truncate">Stock Opname</span>
+                      </span>
+                    </button>
+                  </>
+                ) : null}
+                {can('katalog') ? (
+                  <button
+                    type="button"
+                    onClick={() => go('katalog', { catalogFilter: 'restock' })}
+                    aria-current={isStokKritisActive ? 'page' : undefined}
+                    className={subItemClass(isStokKritisActive)}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 rounded-full transition-colors ${
+                          isStokKritisActive ? 'bg-accent' : 'bg-white/35'
+                        }`}
+                      />
+                      <span className="truncate">Stok Kritis</span>
+                    </span>
+                    {metrics.lowStockProductCount > 0 ? (
+                      <span className="rounded-full bg-danger/25 px-1.5 py-0.5 text-[10px] font-bold text-[#FFD5D5]">
+                        {formatInteger(metrics.lowStockProductCount)}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {permissions.canViewCogs ? (
           <button
             type="button"
             onClick={() => {
-              setProfileMenuOpen(false);
-              if (isRoleLockedByAuth) {
-                openLoginPreview();
-              } else {
-                exitLocalSandboxToLogin();
-              }
+              setMobileDrawerOpen(false);
+              setSummaryOpen(true);
             }}
-            className="flex min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/8 hover:text-white"
           >
-            <KeyRound aria-hidden="true" className="size-3.5 text-indigo-300" />
-            Login / Daftar Akun Lain
+            <FileBarChart2 aria-hidden="true" className="size-4.5 shrink-0 text-mint" />
+            <span className="truncate">Laporan Eksekutif</span>
           </button>
+        ) : null}
 
-          {isRoleLockedByAuth && user ? (
-            <button
-              type="button"
-              onClick={() => {
-                setProfileMenuOpen(false);
-                void signOut();
-              }}
-              className="flex min-h-9 w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/15 hover:text-white"
-            >
-              <LogOut aria-hidden="true" className="size-3.5" />
-              Keluar
-            </button>
-          ) : null}
-        </div>
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              setSettingsOpen(true);
+            }}
+            className="mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/8 hover:text-white"
+          >
+            <Settings aria-hidden="true" className="size-4.5 shrink-0" />
+            <span className="truncate">Pengaturan Sistem</span>
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -286,29 +583,38 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className={`relative min-h-dvh transition-[grid-template-columns] duration-300 ease-out md:grid ${
-        sidebarCollapsed ? 'md:grid-cols-[4.75rem_minmax(0,1fr)]' : 'md:grid-cols-[15.5rem_minmax(0,1fr)]'
+      className={`relative min-h-dvh transition-[grid-template-columns] duration-250 ease-out md:grid ${
+        sidebarCollapsed ? 'md:grid-cols-[4.75rem_minmax(0,1fr)]' : 'md:grid-cols-[16rem_minmax(0,1fr)]'
       }`}
     >
       <AmbientBackdrop />
 
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-xl focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-200 focus:rounded-xl focus:bg-sidebar focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
         Lewati ke konten utama
       </a>
 
-      <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-white/[0.08] bg-[#131726]/86 p-3.5 backdrop-blur-xl md:flex">
-        <div className={`mb-5 flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'}`}>
+      {/* Sidebar Midnight Indigo (Desktop & Tablet >= 768px) */}
+      <aside className="no-print sticky top-0 hidden h-dvh flex-col overflow-hidden bg-sidebar text-white shadow-[4px_0_24px_-12px_rgb(23_20_50/0.35)] md:flex">
+        {/* Aksen gelombang lembut di sudut bawah sidebar */}
+        <div aria-hidden="true" className="sidebar-ambient-wave pointer-events-none absolute inset-x-0 bottom-0 h-44" />
+
+        {/* Header Brand */}
+        <div
+          className={`relative z-10 flex items-center border-b border-white/8 bg-sidebar-deep/65 px-3.5 py-4 ${
+            sidebarCollapsed ? 'justify-center' : 'justify-between'
+          }`}
+        >
           <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-[0_6px_18px_-4px_rgb(99_102_241/0.65)]">
-              <Sparkles aria-hidden="true" className="size-4" />
-            </div>
+            <LajuStokLogo className="size-9 shrink-0" />
             {!sidebarCollapsed ? (
               <div className="min-w-0">
-                <p className="truncate text-base font-bold tracking-tight text-white">LajuStok</p>
-                <p className="truncate text-[11px] font-medium text-indigo-300">Kasir &amp; Stok FEFO</p>
+                <p className="truncate text-base font-extrabold tracking-tight text-white">LAJUSTOK</p>
+                <p className="truncate text-[11px] font-medium text-[#C5C1DE]">
+                  Bisnis &amp; Persediaan FEFO
+                </p>
               </div>
             ) : null}
           </div>
@@ -318,7 +624,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setManualCollapsed(true)}
               aria-label="Ciutkan sidebar"
               title="Ciutkan sidebar"
-              className="inline-flex size-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-white"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#C5C1DE] transition-colors hover:bg-white/10 hover:text-white"
             >
               <PanelLeftClose aria-hidden="true" className="size-4" />
             </button>
@@ -326,166 +632,329 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         {sidebarCollapsed ? (
-          <button
-            type="button"
-            onClick={() => setManualCollapsed(false)}
-            aria-label="Lebarkan sidebar"
-            title="Lebarkan sidebar"
-            className="mx-auto mb-3 inline-flex size-9 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-white"
-          >
-            <PanelLeftOpen aria-hidden="true" className="size-4" />
-          </button>
+          <div className="relative z-10 flex justify-center pt-3">
+            <button
+              type="button"
+              onClick={() => setManualCollapsed(false)}
+              aria-label="Lebarkan sidebar"
+              title="Lebarkan sidebar"
+              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-xl text-[#C5C1DE] transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <PanelLeftOpen aria-hidden="true" className="size-4" />
+            </button>
+          </div>
         ) : null}
 
-        <nav aria-label="Navigasi utama" className="flex flex-col gap-1">
-          {visibleNavItems.map((item) => {
-            const active = item.id === view;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                aria-current={active ? 'page' : undefined}
-                aria-label={sidebarCollapsed ? item.label : undefined}
-                title={sidebarCollapsed ? item.label : undefined}
-                className={`relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors duration-150 ${
-                  sidebarCollapsed ? 'justify-center px-0' : ''
-                } ${
-                  active
-                    ? 'border border-indigo-400/35 bg-gradient-to-r from-indigo-500/24 via-violet-500/18 to-transparent text-white shadow-[0_0_24px_-8px_rgb(99_102_241/0.6)]'
-                    : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
-                }`}
-              >
-                <item.icon
-                  aria-hidden="true"
-                  className={`relative z-10 size-5 shrink-0 ${active ? 'text-indigo-300' : ''}`}
-                />
-                {!sidebarCollapsed ? <span className="relative z-10 truncate">{item.label}</span> : null}
-              </button>
-            );
-          })}
+        {/* Navigasi Utama */}
+        <nav
+          aria-label="Navigasi utama"
+          className="relative z-10 flex-1 overflow-y-auto px-3 py-3.5"
+        >
+          {sidebarCollapsed ? (
+            <div className="flex flex-col items-center gap-1.5">
+              {visibleNavItems.map((item) => {
+                const active = item.id === view;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => go(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    aria-label={item.label}
+                    title={item.label}
+                    className={`flex size-11 cursor-pointer items-center justify-center rounded-xl transition-[background-color,color,box-shadow] duration-150 ${
+                      active
+                        ? 'sidebar-nav-active text-white'
+                        : 'text-[#C5C1DE] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <item.icon aria-hidden="true" className="size-5" />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            renderExpandedNavList(false)
+          )}
         </nav>
 
-        <div className="mt-auto flex flex-col gap-2 border-t border-white/[0.08] pt-3">
+        {/* Footer Sidebar: Pengaturan & Status Koneksi */}
+        <div className="relative z-10 mt-auto flex flex-col gap-2 border-t border-white/8 bg-sidebar-deep/75 p-3">
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label={sidebarCollapsed ? 'Pengaturan' : undefined}
             title={sidebarCollapsed ? 'Pengaturan' : undefined}
-            className={`flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white ${
+            className={`flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/10 hover:text-white ${
               sidebarCollapsed ? 'justify-center px-0' : ''
             }`}
           >
-            <Settings aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
+            <Settings aria-hidden="true" className="size-4.5 shrink-0" />
             {!sidebarCollapsed ? <span className="truncate">Pengaturan</span> : null}
           </button>
 
-          {/* Kartu Profil Ringkas + Popover Akun & Peran */}
-          <div ref={sidebarProfileRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setProfileMenuOpen((open) => !open)}
-              aria-expanded={profileMenuOpen}
-              aria-haspopup="dialog"
-              aria-label={`Profil aktif: ${permissions.label}, status ${statusText}`}
-              title={sidebarCollapsed ? `${permissions.label} · ${statusText}` : undefined}
-              className={`flex min-h-12 w-full items-center gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] transition-colors hover:border-white/[0.16] hover:bg-white/[0.06] ${
-                sidebarCollapsed ? 'justify-center p-1.5' : 'px-2.5 py-2'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/25 text-xs font-bold text-indigo-100 ring-1 ring-indigo-400/35"
-              >
-                {isSwitchingAccount ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  currentRoleOption?.initial ?? 'P'
-                )}
+          {!sidebarCollapsed ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-[11px] text-[#D6D3EB]">
+              <span className="flex items-center gap-2 truncate">
+                <span
+                  aria-hidden="true"
+                  className={`size-2 shrink-0 rounded-full ${
+                    storageMode === 'supabase' ? 'bg-mint' : 'bg-sky'
+                  }`}
+                />
+                <span className="truncate">
+                  {storageMode === 'supabase' ? 'Cloud Supabase' : 'Mode Sandbox Lokal'}
+                </span>
               </span>
-              {!sidebarCollapsed ? (
-                <>
-                  <div className="min-w-0 flex-1 text-left">
-                    <p className="truncate text-xs font-semibold leading-tight text-white">
-                      {permissions.label}
-                    </p>
-                    <p className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-tight text-slate-300">
-                      <span
-                        aria-hidden="true"
-                        className={`size-2 shrink-0 rounded-full ${
-                          storageMode === 'supabase' ? 'bg-emerald-400' : 'bg-cyan-400'
-                        }`}
-                      />
-                      <span>{statusText}</span>
-                    </p>
-                  </div>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className={`size-4 shrink-0 text-slate-400 transition-transform ${
-                      profileMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </>
-              ) : null}
-            </button>
-
-            {profileMenuOpen ? renderProfilePopover('sidebar') : null}
-          </div>
+              <span className="shrink-0 font-semibold text-white">{statusText}</span>
+            </div>
+          ) : null}
         </div>
       </aside>
 
+      {/* Kolom Workspace Utama */}
       <div className="flex min-w-0 flex-col">
-        <header className="no-print sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E17]/95 backdrop-blur-md">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap lg:gap-4 lg:px-6">
-            <h1 className="min-w-[9rem] flex-1 truncate text-base font-bold tracking-tight text-white lg:text-lg">
-              {current?.title}
-            </h1>
+        <header className="no-print sticky top-0 z-30 border-b border-border bg-canvas/92 backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:flex-nowrap sm:px-4 lg:gap-4 lg:px-6">
+            {/* Baris 1 Mobile / Kiri Desktop: Hamburger + Judul + Profil Mobile */}
+            <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:w-auto sm:flex-1">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  aria-label="Buka menu navigasi"
+                  className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-white text-sidebar shadow-[0_1px_2px_rgb(23_20_50/0.05)] transition-colors hover:bg-surface-subtle md:hidden"
+                >
+                  <Menu aria-hidden="true" className="size-5" />
+                </button>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <Button
-                compact
-                onClick={() => setGuideOpen(true)}
-                aria-label={`Panduan Uji 60 Detik, progres ${progress.completedCount} dari ${progress.totalCount}`}
+                <div className="min-w-0 flex-1 sm:min-w-44">
+                  <p className="hidden truncate text-[11px] font-semibold text-[#5B5B73] sm:block">
+                    LAJUSTOK <span aria-hidden="true" className="mx-1 text-[#A4A1BC]">/</span> {current?.section}
+                  </p>
+                  <h1 className="truncate text-base font-bold tracking-tight text-ink lg:text-lg">
+                    {current?.title}
+                  </h1>
+                </div>
+              </div>
+
+              {/* Profil Ringkas khusus Mobile (< 640px) pada Baris 1 agar bebas clipping hingga 320px */}
+              <div ref={mobileProfileRef} className="relative shrink-0 md:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen((open) => !open);
+                    setNotifOpen(false);
+                  }}
+                  aria-expanded={profileMenuOpen}
+                  aria-haspopup="dialog"
+                  aria-label={`Menu profil ${permissions.label} (${statusText})`}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-white px-2.5 text-xs font-bold text-ink shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:bg-surface-subtle"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 rounded-full ${
+                      storageMode === 'supabase' ? 'bg-mint-strong' : 'bg-sky'
+                    }`}
+                  />
+                  <span className="max-w-18 truncate">{permissions.label}</span>
+                  <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-[#5B5B73]" />
+                </button>
+                {profileMenuOpen ? renderProfilePopover() : null}
+              </div>
+            </div>
+
+            {/* Tengah: Quick Search Trigger (Wide Desktop >= 2xl, agar heading tidak terjepit di 1280px/1440px) */}
+            {view !== 'kasir' ? (
+              <button
+                type="button"
+                onClick={() => setQuickSearchOpen(true)}
+                aria-label="Cari produk, SKU, atau menu (Ctrl+K)"
+                className="hidden h-10 w-64 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 text-left text-xs text-[#5B5B73] shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-[border-color,box-shadow] duration-150 hover:border-[#CBC8DD] 2xl:flex"
               >
-                <ListChecks aria-hidden="true" className="size-4 text-cyan-300" />
-                <span className="hidden md:inline">Panduan Uji 60 Detik</span>
-                <span className="rounded-md bg-indigo-500/25 px-1.5 py-0.5 text-xs font-semibold text-indigo-100 ring-1 ring-indigo-400/35">
-                  {progress.completedCount}/{progress.totalCount}
+                <span className="flex min-w-0 items-center gap-2">
+                  <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
+                  <span className="truncate">Cari produk, transaksi, atau menu…</span>
                 </span>
-              </Button>
+                <Kbd>Ctrl K</Kbd>
+              </button>
+            ) : null}
 
-              {view !== 'kasir' && permissions.allowedViews.includes('kasir') ? (
-                <Button variant="primary" compact onClick={() => navigate('kasir')}>
-                  <ShoppingCart aria-hidden="true" className="size-4" />
-                  <span className="hidden sm:inline">Buka</span> Kasir
-                </Button>
-              ) : null}
-
-              {/* Tombol Pengaturan & Profil Ringkas khusus Mobile (< 768px) */}
-              <div className="flex items-center gap-1.5 md:hidden">
-                <Button compact onClick={() => setSettingsOpen(true)} aria-label="Pengaturan">
-                  <Settings aria-hidden="true" className="size-4" />
-                </Button>
-
-                <div ref={mobileProfileRef} className="relative">
+            {/* Baris 2 Mobile / Kanan Desktop: Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
+            <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto sm:justify-end sm:gap-2">
+              <div className="flex items-center gap-1 sm:gap-2">
+                {view !== 'kasir' ? (
                   <button
                     type="button"
-                    onClick={() => setProfileMenuOpen((open) => !open)}
+                    onClick={() => setQuickSearchOpen(true)}
+                    aria-label="Pencarian cepat"
+                    title="Pencarian cepat (Ctrl+K)"
+                    className="inline-flex h-11 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-white text-ink shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:bg-surface-subtle sm:size-10 2xl:hidden"
+                  >
+                    <Search aria-hidden="true" className="size-4.5" />
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => setCopilotOpen(true)}
+                  aria-label="Buka BI Copilot"
+                  title="BI Copilot — Analisis Bisnis Read-Only"
+                  className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#FED7AA] bg-accent-soft px-2.5 text-xs font-bold text-[#B54708] shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:border-accent hover:bg-[#FFE9D6] sm:h-10 sm:px-3"
+                >
+                  <Sparkles aria-hidden="true" className="size-4 text-accent-accessible" />
+                  <span className="hidden sm:inline">BI Copilot</span>
+                </button>
+
+                {/* Notification Bell */}
+                <div ref={notifRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen((open) => !open);
+                      setProfileMenuOpen(false);
+                    }}
+                    aria-expanded={notifOpen}
+                    aria-haspopup="dialog"
+                    aria-label={`Notifikasi operasional, ${alertTotalCount} peringatan`}
+                    className="relative inline-flex h-11 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-white text-ink shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:bg-surface-subtle sm:size-10"
+                  >
+                    <Bell aria-hidden="true" className="size-4.5" />
+                    {alertTotalCount > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-1.5 top-2 size-2 rounded-full bg-accent ring-2 ring-white sm:top-1.5"
+                      />
+                    ) : null}
+                  </button>
+
+                  {notifOpen ? (
+                    <div
+                      role="dialog"
+                      aria-label="Peringatan persediaan dan FEFO"
+                      className="animate-popover-in absolute left-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-1.5rem))] origin-top-left rounded-2xl border border-border bg-white p-3 text-ink shadow-[0_20px_48px_-14px_rgb(23_20_50/0.24)] sm:left-auto sm:right-0 sm:origin-top-right"
+                    >
+                      <div className="mb-2 flex items-center justify-between border-b border-[#EFEFF6] pb-2">
+                        <p className="text-xs font-bold text-ink">Peringatan Operasional</p>
+                        <Badge tone={alertTotalCount > 0 ? 'warning' : 'success'}>
+                          {formatInteger(alertTotalCount)} item
+                        </Badge>
+                      </div>
+                      {alertTotalCount === 0 ? (
+                        <p className="py-4 text-center text-xs text-[#5B5B73]">
+                          Seluruh stok aman dan tidak ada batch mendekati kedaluwarsa.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          {promoAlerts.suggestions.slice(0, 3).map((item) => (
+                            <button
+                              key={item.batch.id}
+                              type="button"
+                              onClick={() =>
+                                can('kasir')
+                                  ? go('kasir', { cashierTab: 'jual', cashierQuery: item.product.sku })
+                                  : go('kartu-stok', { stockCardTab: 'batch' })
+                              }
+                              className="flex w-full cursor-pointer items-start justify-between gap-2 rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] p-2.5 text-left transition-colors hover:border-[#FED7AA] hover:bg-[#FFF8F3]"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-ink">{item.product.name}</p>
+                                <p className="text-[11px] text-[#5B5B73]">
+                                  Batch {item.batch.batchCode} · {formatRupiah(item.atRiskValue)}
+                                </p>
+                              </div>
+                              <Badge tone={item.tone}>{item.daysLeft} hr</Badge>
+                            </button>
+                          ))}
+                          {metrics.lowStockProductCount > 0 && can('katalog') ? (
+                            <button
+                              type="button"
+                              onClick={() => go('katalog', { catalogFilter: 'restock' })}
+                              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[#FBCACA] bg-danger-soft px-3 py-2 text-xs font-semibold text-danger-ink transition-colors hover:bg-[#FDE2E2]"
+                            >
+                              <span className="flex items-center gap-1.5">
+                                <AlertTriangle aria-hidden="true" className="size-3.5" />
+                                {formatInteger(metrics.lowStockProductCount)} SKU di bawah batas ROP
+                              </span>
+                              <ArrowRight aria-hidden="true" className="size-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                <Button
+                  compact
+                  onClick={() => setGuideOpen(true)}
+                  aria-label={`Panduan Uji 60 Detik, progres ${progress.completedCount} dari ${progress.totalCount}`}
+                  className="gap-1.5 px-2 sm:gap-2 sm:px-3"
+                >
+                  <ListChecks aria-hidden="true" className="size-4 text-lavender-ink" />
+                  <span className="hidden lg:inline">Panduan Uji 60 Detik</span>
+                  <span className="rounded-md bg-lavender-soft px-1.5 py-0.5 text-xs font-bold text-lavender-ink ring-1 ring-[#DDD6FE]">
+                    {progress.completedCount}/{progress.totalCount}
+                  </span>
+                </Button>
+              </div>
+
+              <div className="flex items-center gap-1 sm:gap-2">
+                {view !== 'kasir' && can('kasir') ? (
+                  <Button variant="primary" compact onClick={() => go('kasir')} className="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
+                    <ShoppingCart aria-hidden="true" className="size-4" />
+                    <span>
+                      <span className="hidden sm:inline">Buka </span>Kasir
+                    </span>
+                  </Button>
+                ) : null}
+
+                {/* Tombol Pengaturan khusus Mobile (< 768px) */}
+                <div className="md:hidden">
+                  <Button compact onClick={() => setSettingsOpen(true)} aria-label="Pengaturan" className="px-2.5 sm:px-3">
+                    <Settings aria-hidden="true" className="size-4" />
+                  </Button>
+                </div>
+
+                {/* Profil Desktop (>= 768px) di Top Header sesuai referensi visual */}
+                <div ref={desktopProfileRef} className="relative hidden md:block">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen((open) => !open);
+                      setNotifOpen(false);
+                    }}
                     aria-expanded={profileMenuOpen}
                     aria-haspopup="dialog"
-                    aria-label={`Menu profil ${permissions.label} (${statusText})`}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/[0.1]"
+                    aria-label={`Profil aktif: ${permissions.label}, status ${statusText}`}
+                    className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-white px-2.5 py-1.5 text-left shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:border-[#D1CFE0] hover:bg-[#FAF9FE]"
                   >
                     <span
                       aria-hidden="true"
-                      className={`size-2 rounded-full ${
-                        storageMode === 'supabase' ? 'bg-emerald-400' : 'bg-cyan-400'
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar text-xs font-bold text-white"
+                    >
+                      {currentRoleOption?.initial ?? 'PM'}
+                    </span>
+                    <div className="hidden min-w-0 leading-tight lg:block">
+                      <p className="truncate text-xs font-bold text-ink">{permissions.label}</p>
+                      <p className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-[11px] text-[#5B5B73]">
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full ${
+                            storageMode === 'supabase' ? 'bg-mint-strong' : 'bg-sky'
+                          }`}
+                        />
+                        <span>{statusText}</span>
+                      </p>
+                    </div>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`size-4 shrink-0 text-[#5B5B73] transition-transform duration-150 ${
+                        profileMenuOpen ? 'rotate-180' : ''
                       }`}
                     />
-                    <span>{permissions.label}</span>
-                    <ChevronDown aria-hidden="true" className="size-3.5 text-slate-300" />
                   </button>
-                  {profileMenuOpen ? renderProfilePopover('mobile') : null}
+                  {profileMenuOpen ? renderProfilePopover() : null}
                 </div>
               </div>
             </div>
@@ -496,15 +965,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           id="main"
           ref={mainRef}
           tabIndex={-1}
-          className="relative z-0 flex-1 p-4 pb-40 outline-none focus-visible:outline-none lg:p-6 lg:pb-8"
+          className="relative z-0 flex-1 px-3.5 pb-40 pt-4 outline-none focus-visible:outline-none sm:px-4 sm:pb-40 sm:pt-5 lg:p-6 lg:pb-10"
         >
           {children}
         </main>
       </div>
 
+      {/* Bottom Navigation Bar Mobile (< 768px, >= 44px touch target) */}
       <nav
         aria-label="Navigasi mobile"
-        className={`no-print fixed inset-x-0 bottom-0 z-[60] isolate grid h-16 ${mobileGridCols} border-t border-white/[0.08] bg-[#0e121f] md:hidden`}
+        className={`no-print fixed inset-x-0 bottom-0 z-60 isolate grid h-16 ${mobileGridCols} border-t border-border bg-white/95 shadow-[0_-6px_24px_-12px_rgb(23_20_50/0.16)] backdrop-blur-md md:hidden`}
       >
         {visibleNavItems.map((item) => {
           const active = item.id === view;
@@ -512,24 +982,187 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               key={item.id}
               type="button"
-              onClick={() => navigate(item.id)}
+              onClick={() => go(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 px-0.5 text-[11px] font-medium tracking-tight transition-colors ${
-                active ? 'text-indigo-200' : 'text-slate-300 hover:text-white'
+              className={`relative flex min-h-12 cursor-pointer flex-col items-center justify-center gap-0.5 px-0.5 text-[11px] font-semibold tracking-tight transition-colors ${
+                active ? 'text-accent-accessible' : 'text-[#5B5B73] hover:text-ink'
               }`}
             >
               {active ? (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-gradient-to-r from-indigo-400 to-cyan-400 shadow-[0_0_10px_rgb(99_102_241/0.8)]"
+                  className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-accent"
                 />
               ) : null}
               <item.icon aria-hidden="true" className="size-5" />
-              {item.label}
+              <span className="max-w-full truncate px-1">{item.label}</span>
             </button>
           );
         })}
       </nav>
+
+      {/* Mobile Navigation Drawer Midnight Indigo (< 768px) */}
+      <dialog
+        ref={mobileDrawerRef}
+        aria-labelledby={mobileDrawerTitleId}
+        onCancel={(event) => {
+          event.preventDefault();
+          setMobileDrawerOpen(false);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            setMobileDrawerOpen(false);
+          }
+        }}
+        className="animate-drawer-left fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-[min(18.5rem,86vw)] overflow-hidden rounded-r-3xl border-0 bg-sidebar p-0 text-white shadow-2xl"
+      >
+        {mobileDrawerOpen ? (
+          <div className="relative flex h-full flex-col">
+            <div aria-hidden="true" className="sidebar-ambient-wave pointer-events-none absolute inset-x-0 bottom-0 h-40" />
+            <header className="relative z-10 flex items-center justify-between gap-2 border-b border-white/10 bg-sidebar-deep/80 px-4 py-4">
+              <div className="flex items-center gap-2.5">
+                <LajuStokLogo className="size-8 shrink-0" />
+                <div>
+                  <h2 id={mobileDrawerTitleId} className="text-sm font-extrabold tracking-tight text-white">
+                    LAJUSTOK
+                  </h2>
+                  <p className="text-[11px] text-[#C5C1DE]">Menu Operasional</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Tutup menu navigasi"
+                className="inline-flex size-11 cursor-pointer items-center justify-center rounded-xl text-[#D6D3EB] transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X aria-hidden="true" className="size-5" />
+              </button>
+            </header>
+            <nav aria-label="Menu navigasi drawer" className="relative z-10 flex-1 overflow-y-auto p-3">
+              {renderExpandedNavList(true)}
+            </nav>
+            <footer className="relative z-10 border-t border-white/10 bg-sidebar-deep/80 px-4 py-3 text-xs text-[#C5C1DE]">
+              Peran aktif: <strong className="text-white">{permissions.label}</strong> · {statusText}
+            </footer>
+          </div>
+        ) : null}
+      </dialog>
+
+      {/* Quick Search Modal (Ctrl+K di luar Kasir) */}
+      <Modal
+        open={quickSearchOpen}
+        onClose={() => setQuickSearchOpen(false)}
+        size="md"
+        title="Pencarian Cepat LAJUSTOK"
+        description="Lompat cepat ke produk, transaksi penjualan, atau modul operasional."
+      >
+        <div className="flex flex-col gap-4">
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-secondary"
+            />
+            <input
+              ref={quickSearchInputRef}
+              type="search"
+              value={quickQuery}
+              onChange={(event) => setQuickQuery(event.target.value)}
+              placeholder="Ketik SKU, nama produk, atau nomor nota INV-…"
+              aria-label="Kata kunci pencarian cepat"
+              className="field-input pl-9"
+            />
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-[#5B5B73]">Produk Aktif</p>
+              {quickSearchMatches.products.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-3 text-xs text-[#5B5B73]">
+                  Tidak ada produk yang cocok.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {quickSearchMatches.products.map((product) => {
+                    const available = metrics.byProduct.get(product.id)?.availableStock ?? 0;
+                    return (
+                      <li key={product.id}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            can('kasir')
+                              ? go('kasir', { cashierTab: 'jual', cashierQuery: product.sku })
+                              : go('katalog')
+                          }
+                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent px-3 py-2 text-left text-sm transition-colors hover:border-border hover:bg-surface-hover"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-ink">{product.name}</p>
+                            <p className="text-xs text-[#5B5B73]">
+                              {product.sku} · {product.category}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-xs font-semibold tabular-nums text-sidebar">
+                            {formatInteger(available)} {product.baseUnit}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {quickSearchMatches.transactions.length > 0 ? (
+              <div>
+                <p className="mb-1.5 text-xs font-semibold text-[#5B5B73]">Transaksi Penjualan</p>
+                <ul className="flex flex-col gap-1">
+                  {quickSearchMatches.transactions.map((tx) => (
+                    <li key={tx.id}>
+                      <button
+                        type="button"
+                        onClick={() => go('kasir', { cashierTab: 'riwayat' })}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent px-3 py-2 text-left text-sm transition-colors hover:border-border hover:bg-surface-hover"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-ink">{tx.invoiceNumber}</p>
+                          <p className="text-xs text-[#5B5B73]">{tx.customerName}</p>
+                        </div>
+                        <span className="shrink-0 text-xs font-bold tabular-nums text-mint-ink">
+                          {formatRupiah(tx.totalRevenue)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <div className="border-t border-[#EFEFF6] pt-3">
+              <p className="mb-1.5 text-xs font-semibold text-[#5B5B73]">Pintasan Modul</p>
+              <div className="flex flex-wrap gap-1.5">
+                {visibleNavItems.map((item) => (
+                  <Button key={item.id} compact onClick={() => go(item.id)}>
+                    <item.icon aria-hidden="true" className="size-3.5 text-lavender-ink" />
+                    {item.label}
+                  </Button>
+                ))}
+                {can('kartu-stok') ? (
+                  <Button compact onClick={() => go('kartu-stok', { stockCardTab: 'opname' })}>
+                    <ClipboardCheck aria-hidden="true" className="size-3.5 text-accent-accessible" />
+                    Stock Opname
+                  </Button>
+                ) : null}
+                {can('kartu-stok') ? (
+                  <Button compact onClick={() => go('kartu-stok', { stockCardTab: 'batch' })}>
+                    <CalendarClock aria-hidden="true" className="size-3.5 text-sky-ink" />
+                    Batch &amp; Exp
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={confirmReset}
@@ -558,6 +1191,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClose={() => setSettingsOpen(false)}
             onRequestReset={() => setConfirmReset(true)}
           />
+        </Suspense>
+      ) : null}
+
+      {summaryOpen ? (
+        <Suspense fallback={null}>
+          <ExecutiveSummaryModal open={summaryOpen} onClose={() => setSummaryOpen(false)} />
+        </Suspense>
+      ) : null}
+
+      {copilotOpen ? (
+        <Suspense fallback={null}>
+          <BiCopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
         </Suspense>
       ) : null}
     </div>

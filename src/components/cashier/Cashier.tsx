@@ -31,6 +31,7 @@ import { BottomSheet } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { Kbd } from '../ui/Kbd.tsx';
 import { TabPanel, Tabs } from '../ui/Tabs.tsx';
 import { useToast } from '../ui/Toast.tsx';
 import { CartPanel } from './CartPanel.tsx';
@@ -75,24 +76,24 @@ function matchesQuickCategory(product: Product, cat: QuickCategory): boolean {
 function getSkuIconVisual(sku: string): { icon: LucideIcon; boxClass: string } {
   const upper = sku.toUpperCase();
   if (upper.startsWith('KOP')) {
-    return { icon: Coffee, boxClass: 'border-amber-400/25 bg-amber-500/14 text-amber-300' };
+    return { icon: Coffee, boxClass: 'border-[#FED7AA] bg-accent-soft text-[#B54708]' };
   }
   if (upper.startsWith('TEH')) {
-    return { icon: Leaf, boxClass: 'border-emerald-400/25 bg-emerald-500/14 text-emerald-300' };
+    return { icon: Leaf, boxClass: 'border-[#B8E5D3] bg-mint-soft text-mint-ink' };
   }
   if (upper.startsWith('COK') || upper.startsWith('BTR')) {
-    return { icon: Cookie, boxClass: 'border-violet-400/25 bg-violet-500/14 text-violet-300' };
+    return { icon: Cookie, boxClass: 'border-[#DDD6FE] bg-lavender-soft text-lavender-ink' };
   }
   if (upper.startsWith('KMS')) {
-    return { icon: Package, boxClass: 'border-cyan-400/25 bg-cyan-500/14 text-cyan-300' };
+    return { icon: Package, boxClass: 'border-[#BFDBFE] bg-sky-soft text-sky-ink' };
   }
   if (upper.startsWith('SAU') || upper.startsWith('SYR')) {
-    return { icon: FlaskConical, boxClass: 'border-orange-400/25 bg-orange-500/14 text-orange-300' };
+    return { icon: FlaskConical, boxClass: 'border-[#FED7AA] bg-[#FFF4EC] text-accent-accessible' };
   }
   if (upper.startsWith('SUS') || upper.startsWith('CRM')) {
-    return { icon: Milk, boxClass: 'border-sky-400/25 bg-sky-500/14 text-sky-300' };
+    return { icon: Milk, boxClass: 'border-[#BFDBFE] bg-sky-soft text-sky-ink' };
   }
-  return { icon: Box, boxClass: 'border-indigo-400/25 bg-indigo-500/14 text-indigo-300' };
+  return { icon: Box, boxClass: 'border-[#DDD6FE] bg-lavender-soft text-lavender-ink' };
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -162,7 +163,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
   const active = results.length === 0 ? -1 : Math.min(activeIndex, results.length - 1);
   const activeProduct = active >= 0 ? results[active] : undefined;
 
-  const engineLines = useMemo(() => toEngineLines(cart.lines), [cart.lines]);
+  const engineLines = useMemo(() => toEngineLines(cart.lines, productById), [cart.lines, productById]);
   const discountValue = parseDiscount(cart.discount);
   const preview = useMemo(
     () => (cart.lines.length === 0 ? null : previewFefoAllocation(state, engineLines, discountValue)),
@@ -240,9 +241,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
     if (stock <= 0) {
       return;
     }
-    cartApi.addProduct(product.id, product.baseUnit);
-    const promoDiscount = Math.round((product.retailPrice * promo.discountPct) / 100);
-    cartApi.setDiscount(String(promoDiscount));
+    cartApi.applyPromoProduct(product.id, product.baseUnit, promo.discountPct, promo.batchCode);
   }, [params.cashierPromo, productById, availableByProduct, cartApi]);
 
   function handleCheckout() {
@@ -394,21 +393,21 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
         </TabPanel>
       ) : (
         <TabPanel idPrefix={TAB_PREFIX} id="jual">
-          {/* Penanda alur 1 baris + chip shortcut keyboard halus */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2 text-xs text-slate-300">
+          {/* Penanda alur 1 baris + chip shortcut keyboard (ringkas di mobile agar katalog langsung terlihat) */}
+          <div className="enterprise-card mb-3 hidden flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs text-[#5B5B73] sm:mb-4 sm:flex">
             <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <li className="font-medium text-slate-100">1. Pilih Barang</li>
-              <li aria-hidden="true" className="text-slate-500">→</li>
-              <li className="font-medium text-slate-100">2. Cek Batch Otomatis (FEFO)</li>
-              <li aria-hidden="true" className="text-slate-500">→</li>
-              <li className="font-medium text-slate-100">3. Bayar &amp; Struk</li>
+              <li className="font-semibold text-ink">1. Pilih Barang</li>
+              <li aria-hidden="true" className="text-[#A4A1BC]">→</li>
+              <li className="font-semibold text-ink">2. Cek Batch Otomatis (FEFO)</li>
+              <li aria-hidden="true" className="text-[#A4A1BC]">→</li>
+              <li className="font-semibold text-ink">3. Bayar &amp; Struk</li>
             </ol>
-            <div className="hidden items-center gap-1.5 text-[11px] text-slate-400 sm:flex">
-              <kbd className="rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-slate-200">F2</kbd>
+            <div className="hidden items-center gap-1.5 text-[11px] text-[#5B5B73] sm:flex">
+              <Kbd>F2</Kbd>
               <span>Cari</span>
-              <kbd className="ml-1 rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-slate-200">Enter</kbd>
+              <span className="ml-1"><Kbd>Enter</Kbd></span>
               <span>Tambah</span>
-              <kbd className="ml-1 rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 font-mono text-slate-200">Esc</kbd>
+              <span className="ml-1"><Kbd>Esc</Kbd></span>
               <span>Bersihkan</span>
             </div>
           </div>
@@ -419,13 +418,13 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
               <h2 id="catalog-title" className="sr-only">
                 Katalog produk
               </h2>
-              <div className="mb-3 flex flex-col gap-2.5">
-                <label htmlFor={`${listId}-search`} className="text-sm font-medium text-slate-200">
+              <div className="enterprise-card mb-3 flex flex-col gap-2.5 rounded-2xl p-3 sm:mb-4 sm:gap-3 sm:p-4">
+                <label htmlFor={`${listId}-search`} className="text-sm font-semibold text-ink">
                   Cari SKU atau nama produk
                 </label>
                 <div className="flex items-stretch gap-2">
                   <div className="relative flex-1">
-                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-secondary" />
                     <input
                       id={`${listId}-search`}
                       ref={searchRef}
@@ -452,7 +451,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                     aria-label="Simulasi scan barcode SKU demo ke keranjang"
                     title="Simulasi scan barcode USB/Bluetooth (demo SKU split-batch)"
                   >
-                    <ScanBarcode aria-hidden="true" className="size-4 text-cyan-300" />
+                    <ScanBarcode aria-hidden="true" className="size-4 text-lavender-ink" />
                     <span className="hidden sm:inline">Simulasi Scan</span>
                   </Button>
                 </div>
@@ -468,10 +467,10 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                         setQuickCat(cat.id);
                         setActiveIndex(0);
                       }}
-                      className={`min-h-9 rounded-full border px-3.5 text-xs font-medium transition-all duration-150 ${
+                      className={`min-h-9 cursor-pointer rounded-full border px-3.5 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
                         quickCat === cat.id
-                          ? 'border-indigo-400/50 bg-indigo-500/28 text-white shadow-xs'
-                          : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-indigo-400/35 hover:text-white'
+                          ? 'border-sidebar bg-sidebar text-white shadow-xs'
+                          : 'border-border bg-[#FAFAFE] text-[#5B5B73] hover:border-[#C5C1DE] hover:text-ink'
                       }`}
                     >
                       {cat.label}
@@ -504,7 +503,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                   }
                 />
               ) : (
-                <ul id={listId} role="listbox" aria-label="Hasil pencarian produk" className="grid gap-2.5 sm:grid-cols-2">
+                <ul id={listId} role="listbox" aria-label="Hasil pencarian produk" className="grid gap-2.5 pb-24 sm:grid-cols-2 sm:gap-3 lg:pb-0">
                   {results.map((product, index) => {
                     const metric = metrics.byProduct.get(product.id);
                     const stock = metric?.availableStock ?? 0;
@@ -526,10 +525,10 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                           setActiveIndex(index);
                           addToCart(product);
                         }}
-                        className={`spotlight-card min-h-11 cursor-pointer rounded-2xl p-3.5 transition-all duration-150 ${
+                        className={`enterprise-card enterprise-card-interactive min-h-11 cursor-pointer rounded-2xl p-3.5 ${
                           selected
-                            ? 'border-indigo-400/70 bg-indigo-500/14 shadow-[0_0_24px_-8px_rgb(99_102_241/0.6)] ring-1 ring-indigo-400/40'
-                            : 'hover:-translate-y-0.5 hover:bg-[#1a1f35]'
+                            ? 'border-accent-accessible bg-[#FFFBF8] ring-2 ring-[#F47B35]/25'
+                            : ''
                         } ${stock === 0 ? 'opacity-55' : ''}`}
                       >
                         <div className="flex items-start gap-3">
@@ -541,19 +540,19 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
-                              <p className="text-sm font-semibold leading-snug text-slate-100">{product.name}</p>
+                              <p className="text-sm/snug font-bold text-ink">{product.name}</p>
                               {stock === 0 ? (
                                 <Badge tone="danger">Habis</Badge>
                               ) : metric?.isBelowReorderPoint ? (
                                 <Badge tone="warning">Menipis</Badge>
                               ) : null}
                             </div>
-                            <p className="mt-0.5 text-xs text-slate-400">
-                              {product.sku} · stok {formatDualUnit(stock, product)}
+                            <p className="mt-0.5 text-xs text-[#5B5B73]">
+                              {product.sku} · stok <strong className="text-ink">{formatDualUnit(stock, product)}</strong>
                             </p>
-                            <p className="mt-1 text-xs text-slate-300">
-                              Eceran {formatRupiah(product.retailPrice)} · Grosir {formatRupiah(product.wholesalePrice)} /{' '}
-                              {product.baseUnit}
+                            <p className="mt-1 text-xs font-medium text-ink">
+                              Eceran {formatRupiah(product.retailPrice)} ·{' '}
+                              <span className="text-[#5B5B73]">Grosir {formatRupiah(product.wholesalePrice)} / {product.baseUnit}</span>
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {nearestExp !== undefined && nearestExp <= 30 ? (
@@ -577,7 +576,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
             {isDesktop ? (
               <aside
                 aria-label="Keranjang & pembayaran"
-                className="sticky top-20 max-h-[calc(100dvh-6rem)] w-[350px] shrink-0 self-start overflow-y-auto rounded-2xl border border-white/[0.08] bg-[#131726]/94 p-4 shadow-[0_16px_40px_-20px_rgb(0_0_0/0.75)] backdrop-blur-md xl:w-[380px]"
+                className="enterprise-card sticky top-20 max-h-[calc(100dvh-6rem)] w-90 shrink-0 self-start overflow-y-auto rounded-2xl p-4 xl:w-97.5"
               >
                 {cartPanel}
               </aside>
@@ -585,17 +584,17 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
           </div>
 
           {!isDesktop ? (
-            <div className="no-print fixed inset-x-0 bottom-16 z-30 border-t border-white/[0.08] bg-[#0e121f]/95 p-3">
+            <div className="no-print fixed inset-x-0 bottom-16 z-30 border-t border-border bg-white/95 p-3 shadow-[0_-4px_16px_-6px_rgb(23_20_50/0.12)] backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setSheetOpen(true)}
-                className="cta-shimmer flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-indigo-400/30 px-4 text-sm font-semibold text-white active:scale-[0.98]"
+                className="cta-tangerine flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-4 text-sm font-semibold text-white active:scale-[0.98]"
               >
                 <span className="flex items-center gap-2">
                   <ShoppingCart aria-hidden="true" className="size-5" />
                   Keranjang ({cart.lines.length} baris)
                 </span>
-                <span>{total} · Lihat & bayar</span>
+                <span>{total} · Lihat &amp; bayar</span>
               </button>
             </div>
           ) : null}
@@ -617,10 +616,13 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
           preview?.ok ? (
             <>
               <p>
-                Pelanggan <strong>{cart.customerName.trim()}</strong> · {cart.lines.length} baris · pembayaran{' '}
+                Pelanggan <strong className="text-ink">{cart.customerName.trim()}</strong> · {cart.lines.length}{' '}
+                baris · pembayaran{' '}
                 {cart.paymentMethod === 'TUNAI' ? 'tunai' : cart.paymentMethod === 'QRIS' ? 'QRIS' : 'transfer'}.
               </p>
-              <p className="mt-2 text-base font-bold text-slate-100">Total {formatRupiah(preview.totalRevenue)}</p>
+              <p className="mt-2 text-base font-extrabold text-ink">
+                Total {formatRupiah(preview.totalRevenue)}
+              </p>
               <p className="mt-1">Stok akan dipotong otomatis dengan urutan FEFO dan dicatat di kartu stok.</p>
             </>
           ) : (

@@ -85,6 +85,91 @@ describe('storage & exportUtils — Ketahanan State, Reset Demo, CSV & JSON Back
     expect(negativeStock.ok).toBe(false);
   });
 
+  it('DEF-010: menolak objek rusak pada transactions/returns/PO/opnames/writeOffs, duplikasi ID, referensi tidak valid, & ledger tidak konsisten', () => {
+    const seed = createSeedState(REF_DATE);
+
+    // 1. Field wajib hilang & tipe data salah pada transactions/returns
+    const garbageTx = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        state: { ...seed, transactions: [{ garbage: true }] },
+      }),
+    );
+    expect(garbageTx.ok).toBe(false);
+
+    const badReturnType = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        state: { ...seed, returns: ['not-an-object'] },
+      }),
+    );
+    expect(badReturnType.ok).toBe(false);
+
+    // 2. Duplikasi ID transaksi
+    const dupTx = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        state: { ...seed, transactions: [seed.transactions[0]!, seed.transactions[0]!] },
+      }),
+    );
+    expect(dupTx.ok).toBe(false);
+    if (!dupTx.ok) {
+      expect(dupTx.error).toMatch(/duplikat/i);
+    }
+
+    // 3. Transaksi merujuk produk tidak valid
+    const firstTx = seed.transactions[0]!;
+    const badProductRef = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        state: {
+          ...seed,
+          transactions: [
+            {
+              ...firstTx,
+              items: [{ ...firstTx.items[0]!, productId: 'prod-tidak-ada' }],
+            },
+            ...seed.transactions.slice(1),
+          ],
+        },
+      }),
+    );
+    expect(badProductRef.ok).toBe(false);
+    if (!badProductRef.ok) {
+      expect(badProductRef.error).toMatch(/produk tidak valid/i);
+    }
+
+    // 4. Saldo batch tidak konsisten dengan stock ledger
+    const mismatchedLedger = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        state: {
+          ...seed,
+          batches: [{ ...seed.batches[0]!, remainingBaseQty: seed.batches[0]!.remainingBaseQty + 3 }, ...seed.batches.slice(1)],
+        },
+      }),
+    );
+    expect(mismatchedLedger.ok).toBe(false);
+    if (!mismatchedLedger.ok) {
+      expect(mismatchedLedger.error).toMatch(/ledger tidak konsisten/i);
+    }
+
+    // 5. Array transaksi kosong TETAP valid bila batch & ledger konsisten
+    const emptyTxValid = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        state: {
+          ...seed,
+          batches: seed.batches.map((b) => ({ ...b, remainingBaseQty: 0, status: 'DEPLETED' })),
+          transactions: [],
+          returns: [],
+          ledger: [],
+        },
+      }),
+    );
+    expect(emptyTxValid.ok).toBe(true);
+  });
+
   it('memformat Rupiah id-ID dan multi-satuan secara konsisten', () => {
     expect(formatRupiah(12_500)).toBe('Rp12.500');
     expect(formatRupiah(-5_000)).toBe('-Rp5.000');

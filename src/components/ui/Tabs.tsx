@@ -19,7 +19,7 @@ interface TabsProps {
 }
 
 /**
- * Pola Tabs APG ringan berbasis transisi CSS.
+ * Pola Tabs APG ringan berbasis transisi CSS dengan kontras terang-enterprise.
  * `aria-controls` hanya dipasang pada tab aktif agar tidak pernah menunjuk ke ID panel yang tidak ter-render.
  */
 export function Tabs({ tabs, value, onChange, label, idPrefix }: TabsProps) {
@@ -46,7 +46,7 @@ export function Tabs({ tabs, value, onChange, label, idPrefix }: TabsProps) {
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="inline-flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#131726]/95 p-1"
+      className="inline-flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-border bg-[#EFEEF6] p-1"
     >
       {tabs.map((tab) => {
         const selected = tab.id === value;
@@ -68,10 +68,10 @@ export function Tabs({ tabs, value, onChange, label, idPrefix }: TabsProps) {
               }
             }}
             onClick={() => onChange(tab.id)}
-            className={`relative min-h-11 whitespace-nowrap rounded-xl px-4 text-sm font-medium transition-colors duration-150 ${
+            className={`relative min-h-11 cursor-pointer whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition-[background-color,color,box-shadow] duration-150 ${
               selected
-                ? 'border border-indigo-400/40 bg-gradient-to-r from-indigo-500/35 to-violet-500/30 text-white shadow-[0_0_20px_-6px_rgb(99_102_241/0.55)]'
-                : 'border border-transparent text-slate-300 hover:text-white'
+                ? 'bg-white text-sidebar shadow-[0_2px_8px_-2px_rgb(33_29_73/0.14)] ring-1 ring-[#E8E7F0]'
+                : 'text-[#5B5B73] hover:text-ink'
             }`}
           >
             <span className="relative z-10">{tab.label}</span>
