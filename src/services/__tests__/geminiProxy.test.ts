@@ -302,7 +302,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(fencedJson.headline).toBe('OK');
   });
 
-  it('Stage 5.37: retry 1x untuk upstream 503 transien, tidak retry 400/429, dan kembalikan 502 + attempts jika gagal berulang', async () => {
+  it('Resilience: fail-fast tanpa retry berulang pada upstream 503/502/504/400/429 & malformed JSON', async () => {
     const env = {
       GEMINI_API_KEY: 'TEST_SECRET_NEVER_LEAK',
       GEMINI_MODEL: 'gemini-3.5-flash-lite',
@@ -314,52 +314,45 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
         { origin: 'https://lajustok.pages.dev' },
       );
 
-    // Transient 503 -> succeeds on 2nd attempt
-    let callCount = 0;
-    const retryOk = await handleBiCopilotRequest(req(), env, async () => {
-      callCount += 1;
-      if (callCount === 1) {
-        return new Response('unavailable', { status: 503 });
-      }
-      return new Response(
-        JSON.stringify({
-          candidates: [
-            {
-              finishReason: 'STOP',
-              content: {
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      headline: 'Berhasil setelah retry',
-                      summary: 'Respons Gemini pulih dari 503 transien.',
-                      recommendations: [],
-                    }),
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    });
-    expect(callCount).toBe(2);
-    expect(retryOk.status).toBe(200);
-    const retryBody = await retryOk.text();
-    expect(retryBody).not.toContain('TEST_SECRET_NEVER_LEAK');
-
-    // Persistent 503 -> stops after 2 attempts with HTTP 502 & upstream status
-    let failCount = 0;
-    const retryFail = await handleBiCopilotRequest(req(), env, async () => {
-      failCount += 1;
+    // Upstream 503 -> fail-fast 1 attempt (zero wasted retries), returns 502 with upstream status
+    let fail503Count = 0;
+    const fail503 = await handleBiCopilotRequest(req(), env, async () => {
+      fail503Count += 1;
       return new Response('unavailable', { status: 503 });
     });
-    expect(failCount).toBe(2);
-    expect(retryFail.status).toBe(502);
-    const failJson = (await retryFail.json()) as { error: string; status: number; attempts: number };
-    expect(failJson.error).toBe('UPSTREAM_ERROR');
-    expect(failJson.status).toBe(503);
-    expect(failJson.attempts).toBe(2);
+    expect(fail503Count).toBe(1);
+    expect(fail503.status).toBe(502);
+    const json503 = (await fail503.json()) as { error: string; status: number; attempts: number };
+    expect(json503.error).toBe('UPSTREAM_ERROR');
+    expect(json503.status).toBe(503);
+    expect(json503.attempts).toBe(1);
+
+    // Upstream 502 -> fail-fast 1 attempt
+    let fail502Count = 0;
+    const fail502 = await handleBiCopilotRequest(req(), env, async () => {
+      fail502Count += 1;
+      return new Response('bad gateway', { status: 502 });
+    });
+    expect(fail502Count).toBe(1);
+    expect(fail502.status).toBe(502);
+    const json502 = (await fail502.json()) as { error: string; status: number; attempts: number };
+    expect(json502.error).toBe('UPSTREAM_ERROR');
+    expect(json502.status).toBe(502);
+    expect(json502.attempts).toBe(1);
+
+    // Upstream timeout -> fail-fast 1 attempt, returns 504
+    let timeoutCount = 0;
+    const failTimeout = await handleBiCopilotRequest(req(), env, async () => {
+      timeoutCount += 1;
+      const err = new Error('timeout');
+      err.name = 'AbortError';
+      throw err;
+    });
+    expect(timeoutCount).toBe(1);
+    expect(failTimeout.status).toBe(504);
+    const jsonTimeout = (await failTimeout.json()) as { error: string; attempts: number };
+    expect(jsonTimeout.error).toBe('UPSTREAM_TIMEOUT');
+    expect(jsonTimeout.attempts).toBe(1);
 
     // Non-retryable 400 -> only 1 attempt
     let badReqCount = 0;
@@ -379,7 +372,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(rateCount).toBe(1);
     expect(noRetry429.status).toBe(429);
 
-    // Malformed model JSON -> 1 attempt only (no retry on schema/parse error)
+    // Malformed model JSON -> 1 attempt only
     let badJsonCount = 0;
     const noRetryMalformed = await handleBiCopilotRequest(req(), env, async () => {
       badJsonCount += 1;
@@ -393,6 +386,70 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(((await noRetryMalformed.json()) as { error: string; attempts: number }).error).toBe(
       'INVALID_MODEL_RESPONSE',
     );
+  });
+
+  it('Resilience client: fallback cepat ke Analisis lokal akurat pada 503/502/timeout & jujur untuk pertanyaan tidak didukung', async () => {
+    const seed = createSeedState(REF_DATE);
+    const kpi = computePeriodKpiSummary(seed, 30, REF_DATE);
+
+    // 503 -> Local Analytics with exact revenue & 1 fetch call
+    let calls503 = 0;
+    const f503 = await queryBiCopilot(seed, 'Bagaimana performa penjualan 30 hari terakhir?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => {
+        calls503 += 1;
+        return new Response(JSON.stringify({ error: 'UPSTREAM_ERROR', status: 503, attempts: 1 }), { status: 503 });
+      },
+    });
+    expect(calls503).toBe(1);
+    expect(f503.provider).toBe('local-analytics');
+    expect(f503.mode).toBe('rule-based');
+    expect(f503.answer).toContain(formatRupiah(kpi.totalRevenue));
+    expect(f503.fallbackReason).toMatch(/503/);
+
+    // 502 -> Local Analytics with exact revenue & 1 fetch call
+    let calls502 = 0;
+    const f502 = await queryBiCopilot(seed, 'Bagaimana performa penjualan 30 hari terakhir?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => {
+        calls502 += 1;
+        return new Response(JSON.stringify({ error: 'UPSTREAM_ERROR', status: 503, attempts: 1 }), { status: 502 });
+      },
+    });
+    expect(calls502).toBe(1);
+    expect(f502.provider).toBe('local-analytics');
+    expect(f502.answer).toContain(formatRupiah(kpi.totalRevenue));
+    expect(f502.fallbackReason).toMatch(/502/);
+
+    // Timeout -> Local Analytics cleanly without hanging
+    const fTimeout = await queryBiCopilot(seed, 'Bagaimana performa penjualan 30 hari terakhir?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      timeoutMs: 50,
+      fetchImpl: async (_u, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const e = new Error('aborted');
+            e.name = 'AbortError';
+            reject(e);
+          });
+        }),
+    });
+    expect(fTimeout.provider).toBe('local-analytics');
+    expect(fTimeout.fallbackReason).toMatch(/timeout/i);
+    expect(fTimeout.answer).toContain(formatRupiah(kpi.totalRevenue));
+
+    // Pertanyaan tidak didukung fallback saat upstream 503 -> isInsufficientData=true & tidak mengarang angka
+    const fUnsupported = await queryBiCopilot(seed, 'Prediksi laba bersih setelah biaya listrik bulan depan?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => new Response('unavailable', { status: 503 }),
+    });
+    expect(fUnsupported.provider).toBe('local-analytics');
+    expect(fUnsupported.isInsufficientData).toBe(true);
+    expect(fUnsupported.fallbackReason).toMatch(/503/);
   });
 
   it('Stage 2: proxy membersihkan nama field internal & mengirim instruksi tanggal/ranking eksplisit ke Gemini', async () => {

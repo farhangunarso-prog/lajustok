@@ -145,7 +145,7 @@ function saveHistory(items: readonly BiResponse[]): void {
 
 function formatResponseForCopy(item: BiResponse): string {
   const lines: string[] = [
-    `[${item.provider === 'gemini' ? 'Gemini Generative AI' : 'Local Analytics (Rule-Based)'}]`,
+    `[${item.provider === 'gemini' ? 'Analisis AI' : 'Analisis lokal'}]`,
     `Pertanyaan: ${item.query}`,
     `Periode: ${item.dataPeriod ?? item.periodLabel}`,
     '',
@@ -517,9 +517,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEFF6] bg-[#FAFAFE] px-4 py-2.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge tone={isGemini ? 'success' : 'brand'}>
-                              {isGemini
-                                ? 'Gemini Generative AI'
-                                : 'Local Analytics (Rule-Based)'}
+                              {isGemini ? 'Analisis AI' : 'Analisis lokal'}
                             </Badge>
                             <span className="text-[11px] font-medium text-[#5B5B73]">
                               {item.dataPeriod ?? item.periodLabel}
