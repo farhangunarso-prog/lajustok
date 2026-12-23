@@ -73,29 +73,29 @@ export interface PeriodKpiSummary {
 }
 
 /**
- * DEF-012: Ringkasan KPI periode tunggal (pembilang & penyebut margin selalu berasal
- * dari rentang tanggal yang sama, tanpa clamping harian, dan aman terhadap pembagian nol).
+ * Menghitung ringkasan KPI inklusif untuk rentang tanggal ISO (`startDate` s.d. `endDate`).
+ * Digunakan bersama oleh periode rolling (`computePeriodKpiSummary`) dan periode kalender
+ * (bulan berjalan / bulan lalu / tahun berjalan) agar seluruh lapisan memakai rumus identik.
  */
-export function computePeriodKpiSummary(
+export function computeRangeKpiSummary(
   state: InventoryState,
-  days = 30,
-  referenceDate: string = state.referenceDate,
+  startDate: string,
+  endDate: string,
 ): PeriodKpiSummary {
-  const safeDays = Math.max(1, Math.trunc(days));
-  const startDate = addDaysIso(referenceDate, -(safeDays - 1));
+  const safeDays = Math.max(1, diffDaysIso(startDate, endDate) + 1);
   let totalRevenue = 0;
   let grossProfit = 0;
   let transactionCount = 0;
 
   for (const tx of state.transactions) {
-    if (tx.businessDate >= startDate && tx.businessDate <= referenceDate) {
+    if (tx.businessDate >= startDate && tx.businessDate <= endDate) {
       totalRevenue += tx.totalRevenue;
       grossProfit += tx.grossProfit;
       transactionCount += 1;
     }
   }
   for (const ret of state.returns) {
-    if (ret.businessDate >= startDate && ret.businessDate <= referenceDate) {
+    if (ret.businessDate >= startDate && ret.businessDate <= endDate) {
       totalRevenue -= ret.refundAmount;
       const profitDelta =
         ret.condition === 'SELLABLE' ? ret.refundAmount - ret.cogsReversed : ret.refundAmount;
@@ -107,12 +107,26 @@ export function computePeriodKpiSummary(
   return {
     days: safeDays,
     startDate,
-    endDate: referenceDate,
+    endDate,
     totalRevenue,
     grossProfit,
     marginPct,
     transactionCount,
   };
+}
+
+/**
+ * DEF-012: Ringkasan KPI periode tunggal (pembilang & penyebut margin selalu berasal
+ * dari rentang tanggal yang sama, tanpa clamping harian, dan aman terhadap pembagian nol).
+ */
+export function computePeriodKpiSummary(
+  state: InventoryState,
+  days = 30,
+  referenceDate: string = state.referenceDate,
+): PeriodKpiSummary {
+  const safeDays = Math.max(1, Math.trunc(days));
+  const startDate = addDaysIso(referenceDate, -(safeDays - 1));
+  return computeRangeKpiSummary(state, startDate, referenceDate);
 }
 
 /** Omzet & laba kotor bersih harian (penjualan dikurangi retur) untuk `days` hari berakhir di `referenceDate`. */

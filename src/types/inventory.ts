@@ -384,6 +384,8 @@ export interface DashboardMetrics {
   readonly totalCogs: number;
   readonly grossProfit: number;
   readonly totalAvailableUnits: number;
+  /** Nilai persediaan layak jual (basis HPP batch ACTIVE & belum kedaluwarsa). */
+  readonly totalInventoryValue: number;
   readonly atRiskValue: number;
   readonly expiringSoonBatchCount: number;
   readonly expiredBatchCount: number;

@@ -4,6 +4,7 @@ import { useInventory } from '../../state/InventoryContext.tsx';
 import { formatDateID, formatInteger, formatRupiah } from '../../utils/format.ts';
 import { isBatchSellable } from '../../utils/inventoryEngine.ts';
 import { getFefoPromoSuggestions, verifyLedgerIntegrity } from '../../utils/phase3Helpers.ts';
+import { computePeriodKpiSummary } from '../../utils/presentation.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Modal } from '../ui/Modal.tsx';
@@ -20,8 +21,9 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
   const { state, metrics } = useInventory();
 
   const summary = useMemo(() => {
+    const period30 = computePeriodKpiSummary(state, 30);
     const grossMarginPct =
-      metrics.totalRevenue > 0 ? Math.round((metrics.grossProfit / metrics.totalRevenue) * 1000) / 10 : 0;
+      period30.totalRevenue > 0 ? Math.round((period30.grossProfit / period30.totalRevenue) * 1000) / 10 : 0;
     const activeProducts = state.products.filter((p) => p.isActive).length;
     const stockHealthPct =
       activeProducts > 0
@@ -42,6 +44,8 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
       .slice(0, 5);
 
     return {
+      periodRevenue: period30.totalRevenue,
+      periodGrossProfit: period30.grossProfit,
       grossMarginPct,
       activeProducts,
       stockHealthPct,
@@ -86,13 +90,13 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
           <div className="min-w-0 rounded-xl border border-[#FED7AA] bg-[#FFF8F3] p-3">
             <p className="text-xs font-medium text-[#5B5B73]">Omzet Bersih</p>
             <p className="mt-1 wrap-break-word text-base font-extrabold tabular-nums text-ink sm:text-lg">
-              {formatRupiah(metrics.totalRevenue)}
+              {formatRupiah(summary.periodRevenue)}
             </p>
           </div>
           <div className="min-w-0 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] p-3">
             <p className="text-xs font-medium text-[#5B5B73]">Laba Kotor · Margin</p>
             <p className="mt-1 wrap-break-word text-base font-extrabold tabular-nums text-ink sm:text-lg">
-              {formatRupiah(metrics.grossProfit)}
+              {formatRupiah(summary.periodGrossProfit)}
             </p>
             <p className="text-xs font-semibold text-mint-ink">{summary.grossMarginPct}% margin HPP batch</p>
           </div>

@@ -1,4 +1,5 @@
 import { Suspense, lazy, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { KeyboardEvent } from 'react';
 import {
   Box,
@@ -425,7 +426,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                   Cari SKU atau nama produk
                 </label>
                 <div className="flex items-stretch gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative min-w-0 flex-1">
                     <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-secondary" />
                     <input
                       id={`${listId}-search`}
@@ -458,8 +459,12 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                   </Button>
                 </div>
 
-                {/* Pill filter kategori cepat */}
-                <div role="group" aria-label="Filter kategori cepat" className="flex flex-wrap gap-1.5">
+                {/* Pill filter kategori cepat: horizontal scroll rapi di mobile, wrap teratur di tablet/desktop */}
+                <div
+                  role="group"
+                  aria-label="Filter kategori cepat"
+                  className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+                >
                   {QUICK_CATEGORIES.map((cat) => (
                     <button
                       key={cat.id}
@@ -469,7 +474,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                         setQuickCat(cat.id);
                         setActiveIndex(0);
                       }}
-                      className={`min-h-9 cursor-pointer rounded-full border px-3.5 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
+                      className={`min-h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
                         quickCat === cat.id
                           ? 'border-sidebar bg-sidebar text-white shadow-xs'
                           : 'border-border bg-[#FAFAFE] text-[#5B5B73] hover:border-[#C5C1DE] hover:text-ink'
@@ -505,7 +510,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                   }
                 />
               ) : (
-                <ul id={listId} role="listbox" aria-label="Hasil pencarian produk" className="grid gap-2.5 pb-24 sm:grid-cols-2 sm:gap-3 lg:pb-0">
+                <ul id={listId} role="listbox" aria-label="Hasil pencarian produk" className="grid gap-2.5 pb-36 sm:grid-cols-2 sm:gap-3 sm:pb-28 lg:pb-0">
                   {results.map((product, index) => {
                     const metric = metrics.byProduct.get(product.id);
                     const stock = metric?.availableStock ?? 0;
@@ -593,22 +598,6 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
             ) : null}
           </div>
 
-          {!isDesktop ? (
-            <div className="no-print fixed inset-x-0 bottom-16 z-30 border-t border-border bg-white/95 p-3 shadow-[0_-4px_16px_-6px_rgb(23_20_50/0.12)] backdrop-blur-md">
-              <button
-                type="button"
-                onClick={() => setSheetOpen(true)}
-                className="cta-tangerine flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-4 text-sm font-semibold text-white active:scale-[0.98]"
-              >
-                <span className="flex items-center gap-2">
-                  <ShoppingCart aria-hidden="true" className="size-5" />
-                  Keranjang ({cart.lines.length} baris)
-                </span>
-                <span>{total} · Lihat &amp; bayar</span>
-              </button>
-            </div>
-          ) : null}
-
           <BottomSheet
             open={sheetOpen && !isDesktop}
             onClose={() => setSheetOpen(false)}
@@ -617,6 +606,25 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
             {cartPanel}
           </BottomSheet>
           </PageTransition>
+
+          {!isDesktop && typeof document !== 'undefined'
+            ? createPortal(
+                <div className="no-print fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-border bg-white/95 p-3 shadow-[0_-4px_16px_-6px_rgb(23_20_50/0.12)] backdrop-blur-md md:bottom-0 lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setSheetOpen(true)}
+                    className="cta-tangerine flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-4 text-sm font-semibold text-white active:scale-[0.98]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShoppingCart aria-hidden="true" className="size-5" />
+                      Keranjang ({cart.lines.length} baris)
+                    </span>
+                    <span>{total} · Lihat &amp; bayar</span>
+                  </button>
+                </div>,
+                document.body,
+              )
+            : null}
         </TabPanel>
       )}
 

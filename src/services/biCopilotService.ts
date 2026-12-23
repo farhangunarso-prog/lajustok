@@ -1,6 +1,7 @@
 import type { InventoryState } from '../types/inventory.ts';
 import { buildBiContextSnapshot, type BiContextSnapshot, type BiPeriodDays } from '../utils/biAnalytics.ts';
-import { formatDateID, formatInteger, formatRupiah } from '../utils/format.ts';
+import { addDaysIso, formatDateID, formatInteger, formatRupiah } from '../utils/format.ts';
+import { computePeriodKpiSummary, computeRangeKpiSummary, type PeriodKpiSummary } from '../utils/presentation.ts';
 
 export type BiEngineMode = 'local-rules' | 'external-proxy';
 export type BiProvider = 'gemini' | 'local-analytics';
@@ -94,6 +95,7 @@ function normalizeQueryText(rawQuery: string): string {
     .replace(/\bbrp\b|\bbrapa\b/g, 'berapa')
     .replace(/\bomset\b/g, 'omzet')
     .replace(/\bjml\b/g, 'jumlah')
+    .replace(/\bblm\b/g, 'belum')
     .replace(/\btrx\b/g, 'transaksi')
     .replace(/\bkadaluwarsa\b|\bkadaluarsa\b/g, 'kedaluwarsa');
 }
@@ -101,11 +103,218 @@ function normalizeQueryText(rawQuery: string): string {
 function isInsufficientQuery(q: string): boolean {
   return (
     /cuaca|saham|gaji|pajak pribadi|berita|resep|kurs dollar|crypto/.test(q) ||
-    /biaya operasional|tagihan listrik|listrik|sewa ruko|sewa tempat|ongkos kirim pribadi/.test(q) ||
+    /biaya operasional|pengeluaran operasional|laba setelah biaya|laba bersih|tagihan listrik|biaya listrik|listrik|sewa ruko|sewa tempat|biaya sewa|ongkos kirim pribadi/.test(q) ||
     /prediksi|proyeksi|ramalan|forecast|tahun depan|bulan depan|minggu depan|kuartal depan|angka(?:nya)?\s+(?:yang\s+)?pasti/.test(q) ||
     /tidak tersedia|di luar dataset|tidak ada (?:dalam|di) data|tanggal yang tidak/.test(q) ||
     /pelanggan.*(?:terbesar|terbanyak|paling besar|paling sering|top)|customer.*(?:terbesar|terbanyak)|siapa (?:nama )?pelanggan|pengeluaran terbesar/.test(q)
   );
+}
+
+export type TemporalIntent =
+  | 'today'
+  | 'yesterday'
+  | 'rolling_7d'
+  | 'rolling_14d'
+  | 'rolling_30d'
+  | 'calendar_mtd'
+  | 'previous_calendar_month'
+  | 'calendar_month'
+  | 'calendar_ytd';
+
+export interface TemporalOverride {
+  readonly key: TemporalIntent;
+  readonly label: string;
+  readonly summary: PeriodKpiSummary;
+  readonly note?: string;
+  readonly comparison?: {
+    readonly key: TemporalIntent;
+    readonly label: string;
+    readonly summary: PeriodKpiSummary;
+  };
+}
+
+const MONTH_NAME_LIST = [
+  '',
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function lastDayOfMonth(year: number, month1Based: number): number {
+  return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+}
+
+export function getCalendarMtdRange(refIso: string): { startDate: string; endDate: string; label: string } {
+  const year = Number(refIso.slice(0, 4));
+  const month = Number(refIso.slice(5, 7));
+  const startDate = `${year}-${pad2(month)}-01`;
+  return {
+    startDate,
+    endDate: refIso,
+    label: `bulan ini (${formatDateID(startDate)} – ${formatDateID(refIso)})`,
+  };
+}
+
+export function getPreviousCalendarMonthRange(
+  refIso: string,
+): { startDate: string; endDate: string; label: string } {
+  const year = Number(refIso.slice(0, 4));
+  const month = Number(refIso.slice(5, 7));
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const startDate = `${prevYear}-${pad2(prevMonth)}-01`;
+  const endDate = `${prevYear}-${pad2(prevMonth)}-${pad2(lastDayOfMonth(prevYear, prevMonth))}`;
+  return {
+    startDate,
+    endDate,
+    label: `bulan lalu (${formatDateID(startDate)} – ${formatDateID(endDate)})`,
+  };
+}
+
+function getNamedCalendarMonthRange(
+  refIso: string,
+  targetMonth: number,
+): { startDate: string; endDate: string; label: string } {
+  const year = Number(refIso.slice(0, 4));
+  const currentMonth = Number(refIso.slice(5, 7));
+  const targetYear = targetMonth > currentMonth ? year - 1 : year;
+  const startDate = `${targetYear}-${pad2(targetMonth)}-01`;
+  const endDate =
+    targetYear === year && targetMonth === currentMonth
+      ? refIso
+      : `${targetYear}-${pad2(targetMonth)}-${pad2(lastDayOfMonth(targetYear, targetMonth))}`;
+  const monthName = MONTH_NAME_LIST[targetMonth] ?? `${targetMonth}`;
+  return {
+    startDate,
+    endDate,
+    label: `${monthName} ${targetYear} (${formatDateID(startDate)} – ${formatDateID(endDate)})`,
+  };
+}
+
+/**
+ * Mendeteksi rentang waktu eksplisit pada pertanyaan pengguna (relatif terhadap
+ * `state.referenceDate` zona Asia/Jakarta) dengan membedakan secara tegas:
+ * - periode kalender (`bulan ini` = MTD, `bulan lalu` = bulan kalender penuh sebelumnya, `tahun ini` = YTD, nama bulan)
+ * - periode bergulir (`30 hari terakhir` / `sebulan terakhir`, `14 hari terakhir`, `7 hari terakhir`).
+ */
+export function detectTemporalOverride(
+  rawQuery: string,
+  state: InventoryState,
+  _defaultPeriodDays?: BiPeriodDays,
+): TemporalOverride | null {
+  const q = normalizeQueryText(rawQuery);
+  const ref = state.referenceDate;
+
+  const mentionsCurrentMonth = /\bbulan\s+(?:ini|berjalan)\b/.test(q);
+  const mentionsPrevMonth = /\bbulan\s+(?:lalu|kemarin|sebelumnya)\b/.test(q);
+  const isComparison = /\bbandingkan|perbandingan|dibanding|\bvs\b/.test(q);
+
+  if (mentionsCurrentMonth && mentionsPrevMonth && isComparison) {
+    const cur = getCalendarMtdRange(ref);
+    const prev = getPreviousCalendarMonthRange(ref);
+    return {
+      key: 'calendar_mtd',
+      label: cur.label,
+      summary: computeRangeKpiSummary(state, cur.startDate, cur.endDate),
+      comparison: {
+        key: 'previous_calendar_month',
+        label: prev.label,
+        summary: computeRangeKpiSummary(state, prev.startDate, prev.endDate),
+      },
+    };
+  }
+  if (/\b(?:30\s*hari(?:\s+terakhir)?|sebulan\s+terakhir|1\s*bulan\s+terakhir)\b/.test(q)) {
+    const summary = computePeriodKpiSummary(state, 30, ref);
+    return {
+      key: 'rolling_30d',
+      label: `30 hari terakhir (${formatDateID(summary.startDate)} – ${formatDateID(summary.endDate)})`,
+      summary,
+    };
+  }
+  if (/\b(?:14\s*hari(?:\s+terakhir)?|2\s*minggu(?:\s+terakhir)?|dua\s*minggu(?:\s+terakhir)?)\b/.test(q)) {
+    const summary = computePeriodKpiSummary(state, 14, ref);
+    return {
+      key: 'rolling_14d',
+      label: `14 hari terakhir (${formatDateID(summary.startDate)} – ${formatDateID(summary.endDate)})`,
+      summary,
+    };
+  }
+  if (/\b(?:7\s*hari(?:\s+terakhir)?|minggu\s+ini|seminggu(?:\s+terakhir)?|1\s*minggu(?:\s+terakhir)?)\b/.test(q)) {
+    const summary = computePeriodKpiSummary(state, 7, ref);
+    return {
+      key: 'rolling_7d',
+      label: `7 hari terakhir (${formatDateID(summary.startDate)} – ${formatDateID(summary.endDate)})`,
+      summary,
+    };
+  }
+  if (/\bhari ini\b/.test(q)) {
+    return {
+      key: 'today',
+      label: `hari ini (${formatDateID(ref)})`,
+      summary: computeRangeKpiSummary(state, ref, ref),
+    };
+  }
+  if (/\bkemarin\b/.test(q)) {
+    const yesterday = addDaysIso(ref, -1);
+    return {
+      key: 'yesterday',
+      label: `kemarin (${formatDateID(yesterday)})`,
+      summary: computeRangeKpiSummary(state, yesterday, yesterday),
+    };
+  }
+  if (mentionsPrevMonth) {
+    const prev = getPreviousCalendarMonthRange(ref);
+    return {
+      key: 'previous_calendar_month',
+      label: prev.label,
+      summary: computeRangeKpiSummary(state, prev.startDate, prev.endDate),
+    };
+  }
+  if (mentionsCurrentMonth) {
+    const cur = getCalendarMtdRange(ref);
+    return {
+      key: 'calendar_mtd',
+      label: cur.label,
+      summary: computeRangeKpiSummary(state, cur.startDate, cur.endDate),
+    };
+  }
+  if (/\btahun\s+(?:ini|berjalan)\b/.test(q)) {
+    const yearStart = `${ref.slice(0, 4)}-01-01`;
+    return {
+      key: 'calendar_ytd',
+      label: `tahun ini (${formatDateID(yearStart)} – ${formatDateID(ref)})`,
+      summary: computeRangeKpiSummary(state, yearStart, ref),
+      note: 'Dataset demo saat ini hanya memuat transaksi operasional yang tercatat dalam aplikasi, bukan histori 12 bulan penuh.',
+    };
+  }
+  const monthMatch = q.match(
+    /(?:selama|bulan|pada|di)\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b/,
+  );
+  if (monthMatch?.[1]) {
+    const targetMonth = ID_MONTHS[monthMatch[1]];
+    if (targetMonth) {
+      const range = getNamedCalendarMonthRange(ref, targetMonth);
+      return {
+        key: 'calendar_month',
+        label: range.label,
+        summary: computeRangeKpiSummary(state, range.startDate, range.endDate),
+      };
+    }
+  }
+  return null;
 }
 
 const SALES_RE =
@@ -118,7 +327,7 @@ const INVENTORY_RE =
 const RECOMMENDATIONS_RE =
   /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|masalah utama|fokus utama|area perbaikan|evaluasi operasional/;
 const BUSINESS_RE =
-  /omzet|penjualan|performa|ringkasan|tren|bulan ini|minggu ini|pendapatan|revenue|jumlah transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/;
+  /omzet|penjualan|performa|ringkasan|tren|bulan\s+(?:ini|berjalan|lalu|kemarin|sebelumnya)|sebulan\s+terakhir|30\s*hari|14\s*hari|7\s*hari|minggu ini|tahun\s+(?:ini|berjalan)|selama\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|pendapatan|revenue|(?:jumlah|total)\s+transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/;
 
 interface GreetingMatch {
   readonly isPureGreeting: boolean;
@@ -239,6 +448,13 @@ export function detectBiIntents(rawQuery: string): readonly BiIntent[] {
   if (INVENTORY_RE.test(q)) intents.push('inventory');
   if (RECOMMENDATIONS_RE.test(q)) intents.push('recommendations');
   if (BUSINESS_RE.test(q)) intents.push('business');
+  if (
+    intents.length > 1 &&
+    intents.includes('recommendations') &&
+    /(?:^|\b(?:berikan|kasih|minta|susun|buatkan|tampilkan|apa)\s+)(?:saran|rekomendasi|tindakan)\b/.test(q)
+  ) {
+    return ['recommendations', ...intents.filter((i) => i !== 'recommendations')];
+  }
   return intents.length > 0 ? intents : ['insufficient'];
 }
 
@@ -256,6 +472,202 @@ function fmtSignedPct(val: number | null): string {
   return `${sign}${fmtPct(val)}`;
 }
 
+export type BiRankingMetric = 'revenue' | 'qty' | 'grossProfit';
+
+/**
+ * Menentukan dasar pengurutan produk secara eksplisit agar kuantitas,
+ * omzet bersih, dan kontributor laba kotor tidak pernah tertukar.
+ * Default untuk pertanyaan umum "produk paling laris" adalah omzet bersih (`revenue`).
+ */
+export function detectRankingMetric(rawQuery: string): BiRankingMetric {
+  const q = normalizeQueryText(rawQuery);
+  if (
+    /(?:kontribusi|kontributor)\s+(?:laba|profit|untung)|(?:laba|profit|untung)(?:\s+kotor)?\s+(?:terbesar|tertinggi|terbanyak|paling\s+(?:besar|tinggi))|paling\s+menguntungkan/.test(
+      q,
+    ) &&
+    !/terendah|kecil|tipis/.test(q)
+  ) {
+    return 'grossProfit';
+  }
+  const mentionsRevenue = /omzet|pendapatan|rupiah|nilai\s+penjualan|nominal/.test(q);
+  const mentionsQty =
+    /\b(?:jumlah|kuantitas|qty|volume|pcs|unit|botol|pack|dus)\b|(?:paling\s+banyak|terbanyak)\s+(?:terjual|laku|dibeli)/.test(
+      q,
+    );
+  if (mentionsQty && !mentionsRevenue) {
+    return 'qty';
+  }
+  return 'revenue';
+}
+
+export const INTERNAL_FIELD_LABELS: Readonly<Record<string, string>> = {
+  expiringSoonTop: 'produk mendekati kedaluwarsa',
+  expiringSoon: 'produk mendekati kedaluwarsa',
+  atRiskValue: 'nilai modal yang berisiko',
+  prevRevenue: 'omzet periode sebelumnya',
+  prevGrossProfit: 'laba kotor periode sebelumnya',
+  prevTransactionCount: 'jumlah transaksi periode sebelumnya',
+  totalInventoryValue: 'nilai persediaan layak jual',
+  lowStockTop: 'daftar produk stok menipis',
+  lowStockCount: 'jumlah SKU stok menipis',
+  overstockCount: 'jumlah SKU stok berlebih',
+  hppRatioPct: 'rasio HPP',
+  grossProfitMarginPct: 'margin laba kotor',
+  revenueDeltaPct: 'perubahan omzet',
+  profitDeltaPct: 'perubahan laba kotor',
+  totalExpiredLossRisk: 'risiko kerugian batch kedaluwarsa',
+  totalExpiringSoonRisk: 'risiko kerugian batch mendekati kedaluwarsa',
+  totalCogsInPeriod: 'total HPP periode',
+  totalWriteOffLossInPeriod: 'kerugian write-off periode',
+  topProductsByRevenue: 'produk terlaris berdasarkan omzet bersih',
+  topProductsByQty: 'produk terlaris berdasarkan jumlah terjual',
+  topProductsByGrossProfit: 'kontributor laba kotor terbesar',
+  topProducts: 'produk terlaris',
+  slowProducts: 'produk tanpa pergerakan',
+  paymentMix: 'komposisi metode pembayaran',
+  avgOrderValue: 'rata-rata nilai transaksi',
+  transactionCount: 'jumlah transaksi',
+  availableStock: 'stok tersedia',
+  reorderPoint: 'batas stok minimum',
+  targetStock: 'target stok',
+  estimatedRestockQty: 'estimasi jumlah restock',
+  estimatedRestockCost: 'estimasi biaya PO',
+  netRevenue: 'omzet bersih',
+  qtySold: 'jumlah terjual',
+  grossProfit: 'laba kotor',
+  marginPct: 'margin laba kotor',
+  peakDay: 'hari penjualan tertinggi',
+  referenceDateLabel: 'tanggal referensi',
+  referenceDate: 'tanggal referensi',
+  periodRangeLabel: 'rentang periode',
+  prevPeriodRangeLabel: 'rentang periode sebelumnya',
+  periodStartDate: 'tanggal awal periode',
+  periodEndDate: 'tanggal akhir periode',
+  prevPeriodStartDate: 'tanggal awal periode sebelumnya',
+  prevPeriodEndDate: 'tanggal akhir periode sebelumnya',
+  periodDays: 'periode analisis',
+  requestedPeriod: 'periode yang diminta',
+  comparisonPeriod: 'periode pembanding',
+  temporalIntent: 'jenis periode',
+  requestedRankingMetric: 'metrik pengurutan',
+  defaultRankingMetric: 'metrik pengurutan default',
+};
+
+const INTERNAL_FIELD_KEYS_SORTED = Object.keys(INTERNAL_FIELD_LABELS).sort(
+  (a, b) => b.length - a.length,
+);
+
+/**
+ * Menghapus echo key JSON debug dalam tanda kurung & memetakan sisa nama field internal
+ * ke label bisnis Bahasa Indonesia tanpa merusak angka atau kalimat.
+ */
+export function normalizeUserFacingText(text: string): string {
+  const keysAlt = INTERNAL_FIELD_KEYS_SORTED.join('|');
+  const parenRe = new RegExp(
+    `\\s*\\(\\s*(?:${keysAlt})(?:\\s*(?:,|/|&|dan|atau)\\s*(?:${keysAlt}))*\\s*\\)`,
+    'g',
+  );
+  let out = text.replace(parenRe, '');
+  const tokenRe = new RegExp(`(?<![A-Za-z0-9_-])(${keysAlt})(?![A-Za-z0-9_-])`, 'g');
+  out = out.replace(tokenRe, (match) => INTERNAL_FIELD_LABELS[match] ?? match);
+  return out
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+export function findLeakedInternalFields(text: string): readonly string[] {
+  const keysAlt = INTERNAL_FIELD_KEYS_SORTED.join('|');
+  const tokenRe = new RegExp(`(?<![A-Za-z0-9_-])(${keysAlt})(?![A-Za-z0-9_-])`, 'g');
+  const found = new Set<string>();
+  for (const m of text.matchAll(tokenRe)) {
+    if (m[1]) found.add(m[1]);
+  }
+  return Array.from(found);
+}
+
+const ID_MONTHS: Readonly<Record<string, number>> = {
+  januari: 1, jan: 1,
+  februari: 2, feb: 2,
+  maret: 3, mar: 3,
+  april: 4, apr: 4,
+  mei: 5,
+  juni: 6, jun: 6,
+  juli: 7, jul: 7,
+  agustus: 8, agu: 8, agt: 8,
+  september: 9, sep: 9, sept: 9,
+  oktober: 10, okt: 10,
+  november: 11, nov: 11,
+  desember: 12, des: 12,
+};
+
+function toIsoParts(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return null;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+    return null;
+  }
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+export function collectVerifiedIsoDates(
+  snapshot: BiContextSnapshot,
+  extraAllowedIsoDates: readonly string[] = [],
+): Set<string> {
+  const dates = new Set<string>([
+    snapshot.referenceDate,
+    snapshot.business.startDate,
+    snapshot.business.endDate,
+    snapshot.business.prevStartDate,
+    snapshot.business.prevEndDate,
+    addDaysIso(snapshot.referenceDate, -1),
+  ]);
+  if (snapshot.business.peakDay?.date) {
+    dates.add(snapshot.business.peakDay.date);
+  }
+  for (const b of [...snapshot.expiry.expiredBatches, ...snapshot.expiry.expiringSoonBatches]) {
+    dates.add(b.expiryDate);
+  }
+  for (const d of extraAllowedIsoDates) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) dates.add(d);
+  }
+  return dates;
+}
+
+/**
+ * Memverifikasi seluruh tanggal eksplisit pada jawaban Gemini terhadap sumber waktu
+ * aplikasi (`snapshot` & `requestedPeriod`) agar model tidak mengarang tanggal seperti "26 Des 2026".
+ */
+export function findUnverifiedDates(
+  text: string,
+  snapshot: BiContextSnapshot,
+  extraAllowedIsoDates: readonly string[] = [],
+): readonly string[] {
+  const allowed = collectVerifiedIsoDates(snapshot, extraAllowedIsoDates);
+  const unverified: string[] = [];
+
+  // 1) ISO YYYY-MM-DD
+  for (const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
+    const iso = toIsoParts(Number(m[1]), Number(m[2]), Number(m[3]));
+    if (iso && !allowed.has(iso)) unverified.push(m[0]);
+  }
+  // 2) DD/MM/YYYY atau DD-MM-YYYY
+  for (const m of text.matchAll(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/g)) {
+    const iso = toIsoParts(Number(m[3]), Number(m[2]), Number(m[1]));
+    if (iso && !allowed.has(iso)) unverified.push(m[0]);
+  }
+  // 3) Tanggal Indonesia: "26 Desember 2026" atau "23 Des 2026"
+  const monthAlt = Object.keys(ID_MONTHS).sort((a, b) => b.length - a.length).join('|');
+  const idDateRe = new RegExp(`\\b(\\d{1,2})\\s+(${monthAlt})\\.?\\s+(\\d{4})\\b`, 'gi');
+  for (const m of text.matchAll(idDateRe)) {
+    const month = ID_MONTHS[(m[2] ?? '').toLowerCase()];
+    if (!month) continue;
+    const iso = toIsoParts(Number(m[3]), month, Number(m[1]));
+    if (iso && !allowed.has(iso)) unverified.push(m[0]);
+  }
+  return unverified;
+}
+
 /**
  * Membangun payload ringkas & aman untuk server-side AI proxy.
  * Tidak mengirim PII pelanggan atau dump database mentah.
@@ -270,11 +682,37 @@ export function buildStructuredPromptContext(
   const cogs = snapshot.profit.totalCogsInPeriod;
   const hppRatioPct = rev > 0 ? Number(((cogs / rev) * 100).toFixed(2)) : null;
   const grossProfitMarginPct = rev > 0 ? Number((((rev - cogs) / rev) * 100).toFixed(2)) : null;
+  const requestedRankingMetric = detectRankingMetric(query);
+
+  const mapProduct = (p: BiContextSnapshot['sales']['topProducts'][number]) => ({
+    sku: p.sku,
+    name: p.name,
+    qtySold: p.qtySold,
+    baseUnit: p.baseUnit,
+    availableStock: p.availableStock,
+    ...(options.canViewFinancials ? { netRevenue: p.netRevenue } : {}),
+    ...(options.canViewCogs
+      ? {
+          grossProfit: p.grossProfit,
+          ...(p.marginPct !== null ? { marginPct: Number(p.marginPct.toFixed(2)) } : {}),
+        }
+      : {}),
+  });
 
   return {
     query,
+    timezone: 'Asia/Jakarta',
     referenceDate: snapshot.referenceDate,
+    referenceDateLabel: formatDateID(snapshot.referenceDate),
     periodDays: snapshot.periodDays,
+    periodStartDate: snapshot.business.startDate,
+    periodEndDate: snapshot.business.endDate,
+    periodRangeLabel: `${formatDateID(snapshot.business.startDate)} – ${formatDateID(snapshot.business.endDate)}`,
+    prevPeriodStartDate: snapshot.business.prevStartDate,
+    prevPeriodEndDate: snapshot.business.prevEndDate,
+    prevPeriodRangeLabel: `${formatDateID(snapshot.business.prevStartDate)} – ${formatDateID(snapshot.business.prevEndDate)}`,
+    defaultRankingMetric: 'revenue',
+    requestedRankingMetric,
     business: options.canViewFinancials
       ? {
           revenue: snapshot.business.revenue,
@@ -318,23 +756,28 @@ export function buildStructuredPromptContext(
       sku: p.sku,
       name: p.name,
       qtySold: p.qtySold,
+      availableStock: p.availableStock,
+      baseUnit: p.baseUnit,
     })),
     expiredCount: snapshot.expiry.expiredBatches.length,
     expiringSoonTop: snapshot.expiry.expiringSoonBatches.slice(0, 5).map((b) => ({
       batchCode: b.batchCode,
       sku: b.sku,
+      name: b.productName,
       qty: b.remainingBaseQty,
+      baseUnit: b.baseUnit,
       daysLeft: b.daysLeft,
+      expiryDate: b.expiryDate,
       ...(options.canViewCogs ? { atRiskValue: b.atRiskValue } : {}),
     })),
-    topProducts: snapshot.sales.topProducts.slice(0, 5).map((p) => ({
-      sku: p.sku,
-      qtySold: p.qtySold,
-      ...(options.canViewFinancials ? { netRevenue: p.netRevenue } : {}),
-      ...(options.canViewCogs && p.marginPct !== null
-        ? { marginPct: Number(p.marginPct.toFixed(2)) }
-        : {}),
-    })),
+    topProducts: snapshot.sales.topProductsByRevenue.slice(0, 5).map(mapProduct),
+    topProductsByRevenue: snapshot.sales.topProductsByRevenue.slice(0, 5).map(mapProduct),
+    topProductsByQty: snapshot.sales.topProductsByQty.slice(0, 5).map(mapProduct),
+    ...(options.canViewCogs
+      ? {
+          topProductsByGrossProfit: snapshot.sales.topProductsByGrossProfit.slice(0, 5).map(mapProduct),
+        }
+      : {}),
     ...(options.canViewCogs
       ? {
           totalCogsInPeriod: snapshot.profit.totalCogsInPeriod,
@@ -435,8 +878,16 @@ export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number>
 export function findUnverifiedNumbers(
   text: string,
   snapshot: BiContextSnapshot,
+  extraVerified: readonly number[] = [],
 ): readonly string[] {
   const verified = collectVerifiedNumbers(snapshot);
+  for (const n of extraVerified) {
+    if (typeof n === 'number' && Number.isFinite(n)) {
+      verified.add(Math.abs(Math.round(n)));
+      verified.add(Math.abs(Math.round(n * 10) / 10));
+      verified.add(Math.abs(Math.round(n * 100) / 100));
+    }
+  }
   const unverified: string[] = [];
 
   // Cek seluruh nominal Rupiah (mis. Rp12.345.000 atau Rp999.000)
@@ -489,12 +940,14 @@ function buildLocalResponse(
   query: string,
   options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'>,
   fallbackReason?: string,
+  state?: InventoryState,
 ): BiResponse {
   const greeting = detectGreeting(query);
   const greetingPrefix = greeting && !greeting.isPureGreeting ? greeting.prefix : undefined;
   const detectedIntents = detectBiIntents(query);
   const intent = detectedIntents[0] ?? 'insufficient';
   const qNormalized = normalizeQueryText(query);
+  const temporal = state ? detectTemporalOverride(query, state, snapshot.periodDays) : null;
   const periodLabel = `${snapshot.periodDays} hari (${formatDateID(snapshot.business.startDate)} – ${formatDateID(snapshot.business.endDate)})`;
   const sourceLabel = `Data Aktual LAJUSTOK · ${snapshot.inventory.totalActiveSku} SKU aktif · read-only`;
   const engineLabel = 'Local Analytics (Rule-Based)';
@@ -534,7 +987,6 @@ function buildLocalResponse(
     !(detectedIntents.length === 2 && detectedIntents.includes('expiry') && detectedIntents.includes('sales') && /hampir|kedaluwarsa|basi|exp\b/.test(qNormalized) && /tidak\s+terjual|belum\s+terjual/.test(qNormalized)) &&
     !(detectedIntents.length === 2 && detectedIntents.includes('sales') && detectedIntents.includes('business')) &&
     !(detectedIntents.length === 2 && detectedIntents.includes('profit') && detectedIntents.includes('business')) &&
-    !(detectedIntents.length === 2 && detectedIntents.includes('expiry') && detectedIntents.includes('inventory')) &&
     !(detectedIntents.length === 2 && detectedIntents.includes('recommendations') && detectedIntents.includes('inventory'));
 
   if (isGenuineMultiIntent) {
@@ -555,6 +1007,12 @@ function buildLocalResponse(
         if (!options.canViewFinancials) {
           restrictedSeen = true;
           sections.push('Ringkasan omzet dibatasi pada peran saat ini.');
+        } else if (temporal) {
+          const ts = temporal.summary;
+          sections.push(
+            `Omzet ${temporal.label}: ${formatRupiah(ts.totalRevenue)} (${formatInteger(ts.transactionCount)} transaksi).`,
+          );
+          addMetricOnce({ label: 'Omzet Periode', value: formatRupiah(ts.totalRevenue), tone: ts.transactionCount > 0 ? 'brand' : 'neutral' });
         } else if (!snapshot.hasTransactionsInPeriod) {
           sections.push(`Belum ada transaksi pada rentang ${snapshot.periodDays} hari (omzet Rp0).`);
           addMetricOnce({ label: `Omzet (${snapshot.periodDays} hr)`, value: 'Rp0', tone: 'neutral' });
@@ -566,16 +1024,39 @@ function buildLocalResponse(
           addMetricOnce({ label: `Omzet (${snapshot.periodDays} hr)`, value: formatRupiah(b.revenue), tone: 'brand' });
         }
       } else if (partIntent === 'sales') {
-        const top = snapshot.sales.topProducts[0];
-        if (!snapshot.hasTransactionsInPeriod || !top) {
+        const rankMetric = detectRankingMetric(query);
+        const rankedMulti =
+          rankMetric === 'qty' ? snapshot.sales.topProductsByQty : snapshot.sales.topProductsByRevenue;
+        const rankLabel = rankMetric === 'qty' ? 'berdasarkan jumlah terjual' : 'berdasarkan omzet bersih';
+        const top = rankedMulti[0];
+        const isMultiSlowQuery =
+          /(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|lambat|\bslow\b|tidak bergerak/.test(qNormalized);
+        if (isMultiSlowQuery) {
+          const slow = snapshot.sales.slowProducts;
+          if (slow.length === 0) {
+            sections.push(`Seluruh SKU aktif mencatat penjualan dalam ${snapshot.periodDays} hari.`);
+          } else {
+            sections.push(
+              `Belum terjual (${formatInteger(slow.length)} SKU): ${slow.slice(0, 3).map((p) => p.name).join(', ')}.`,
+            );
+            for (const p of slow.slice(0, 3)) {
+              items.push({
+                title: `${p.sku} — ${p.name}`,
+                detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir · stok tersedia ${formatInteger(p.availableStock)} ${p.baseUnit}.`,
+                badge: '0 terjual',
+                tone: 'warning',
+              });
+            }
+          }
+        } else if (!snapshot.hasTransactionsInPeriod || !top) {
           sections.push('Belum ada data produk terlaris pada periode aktif.');
         } else {
           sections.push(
-            `Produk terlaris: ${top.name} (${formatInteger(top.qtySold)} ${top.baseUnit}${options.canViewFinancials ? `, ${formatRupiah(top.netRevenue)}` : ''}).`,
+            `Produk terlaris ${rankLabel}: ${top.name} (${formatInteger(top.qtySold)} ${top.baseUnit}${options.canViewFinancials ? `, ${formatRupiah(top.netRevenue)}` : ''}, stok ${formatInteger(top.availableStock)} ${top.baseUnit}).`,
           );
           items.push({
-            title: `Terlaris: ${top.name}`,
-            detail: `Terjual ${formatInteger(top.qtySold)} ${top.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(top.netRevenue)}` : ''}.`,
+            title: `Terlaris (${rankMetric === 'qty' ? 'jumlah' : 'omzet'}): ${top.name}`,
+            detail: `Terjual ${formatInteger(top.qtySold)} ${top.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(top.netRevenue)}` : ''} · stok tersedia ${formatInteger(top.availableStock)} ${top.baseUnit}.`,
             badge: options.canViewCogs && top.marginPct !== null ? `Margin ${fmtPct(top.marginPct)}` : `${formatInteger(top.qtySold)} ${top.baseUnit}`,
             tone: 'success',
           });
@@ -626,8 +1107,20 @@ function buildLocalResponse(
       } else if (partIntent === 'expiry') {
         const exp = snapshot.expiry.expiredBatches.length;
         const soon = snapshot.expiry.expiringSoonBatches.length;
-        sections.push(`${formatInteger(exp)} batch kedaluwarsa & ${formatInteger(soon)} batch ≤ 30 hari.`);
+        sections.push(`${formatInteger(exp)} batch kedaluwarsa & ${formatInteger(soon)} batch ≤ 30 hari${/\bfefo\b/.test(qNormalized) ? ' (prioritas FEFO)' : ''}.`);
         addMetricOnce({ label: 'Kedaluwarsa', value: formatInteger(exp), tone: exp > 0 ? 'danger' : 'success' });
+      } else if (partIntent === 'recommendations') {
+        sections.push(
+          `${formatInteger(snapshot.recommendations.length)} rekomendasi prioritas tersedia: ${snapshot.recommendations.slice(0, 3).map((r) => r.title).join('; ')}.`,
+        );
+        for (const r of snapshot.recommendations.slice(0, 3)) {
+          items.push({
+            title: r.title,
+            detail: r.reason,
+            badge: r.priority === 'HIGH' ? 'Tinggi' : 'Sedang',
+            tone: r.priority === 'HIGH' ? 'danger' : 'warning',
+          });
+        }
       }
     }
 
@@ -686,6 +1179,93 @@ function buildLocalResponse(
   }
 
   if (intent === 'business') {
+    const isPaymentQuery = /pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/.test(qNormalized);
+    const isAovQuery = /per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|per struk/.test(qNormalized);
+
+    if (temporal && !isPaymentQuery && !isAovQuery) {
+      const ts = temporal.summary;
+      const tAov = ts.transactionCount > 0 ? Math.round(ts.totalRevenue / ts.transactionCount) : 0;
+      const tNotes = [
+        `Rentang tanggal: ${formatDateID(ts.startDate)} – ${formatDateID(ts.endDate)} (zona Asia/Jakarta).`,
+        ...(temporal.note ? [temporal.note] : []),
+      ];
+      if (temporal.comparison) {
+        const cmp = temporal.comparison;
+        const cs = cmp.summary;
+        const deltaRev = ts.totalRevenue - cs.totalRevenue;
+        const deltaPct = cs.totalRevenue > 0 ? ((deltaRev / cs.totalRevenue) * 100) : null;
+        const deltaLabel =
+          deltaPct !== null
+            ? `${deltaRev >= 0 ? '+' : ''}${formatRupiah(deltaRev)} (${deltaRev >= 0 ? '+' : ''}${fmtPct(deltaPct)})`
+            : 'Data periode pembanding Rp0 sehingga persentase tidak dihitung';
+        return finalizeResponse(
+          {
+            ...base,
+            periodLabel: `${temporal.label} vs ${cmp.label}`,
+            headline: `Omzet ${temporal.label}: ${formatRupiah(ts.totalRevenue)} vs ${cmp.label}: ${formatRupiah(cs.totalRevenue)}`,
+            summary: options.canViewCogs
+              ? `Periode ${temporal.label} mencatat ${formatInteger(ts.transactionCount)} transaksi (laba kotor ${formatRupiah(ts.grossProfit)}, margin ${fmtPct(ts.marginPct)}). Pembanding ${cmp.label} mencatat ${formatInteger(cs.transactionCount)} transaksi (laba kotor ${formatRupiah(cs.grossProfit)}, margin ${fmtPct(cs.marginPct)}). Selisih omzet: ${deltaLabel}.`
+              : `Periode ${temporal.label} mencatat ${formatInteger(ts.transactionCount)} transaksi dibandingkan ${formatInteger(cs.transactionCount)} transaksi pada ${cmp.label}. Selisih omzet: ${deltaLabel}.`,
+            metrics: [
+              { label: 'Bulan Ini (MTD)', value: formatRupiah(ts.totalRevenue), tone: 'brand' },
+              { label: 'Bulan Lalu', value: formatRupiah(cs.totalRevenue), tone: 'neutral' },
+              { label: 'Selisih', value: `${deltaRev >= 0 ? '+' : ''}${formatRupiah(deltaRev)}`, tone: deltaRev >= 0 ? 'success' : 'danger' },
+              { label: 'Perubahan', value: fmtSignedPct(deltaPct), tone: deltaPct === null ? 'neutral' : deltaPct >= 0 ? 'success' : 'danger' },
+            ],
+            items: [],
+            notes: [
+              `Bulan ini (MTD): ${formatDateID(ts.startDate)} – ${formatDateID(ts.endDate)} · Bulan lalu: ${formatDateID(cs.startDate)} – ${formatDateID(cs.endDate)} (zona Asia/Jakarta).`,
+            ],
+          },
+          [],
+          greetingPrefix,
+        );
+      }
+      if (ts.transactionCount === 0) {
+        return finalizeResponse(
+          {
+            ...base,
+            periodLabel: temporal.label,
+            ...(!snapshot.hasAnyTransactions ? { isInsufficientData: true } : {}),
+            headline: `Omzet ${temporal.label}: Rp0 (0 transaksi)`,
+            summary: `Tidak tercatat transaksi penjualan pada ${temporal.label}. Data aktual terverifikasi bernilai Rp0.`,
+            metrics: [
+              { label: 'Omzet', value: 'Rp0', tone: 'neutral' },
+              { label: 'Transaksi', value: '0', tone: 'neutral' },
+            ],
+            items: [],
+            notes: tNotes,
+          },
+          [],
+          greetingPrefix,
+        );
+      }
+      return finalizeResponse(
+        {
+          ...base,
+          periodLabel: temporal.label,
+          headline: `Omzet ${temporal.label}: ${formatRupiah(ts.totalRevenue)} (${formatInteger(ts.transactionCount)} transaksi)`,
+          summary: options.canViewCogs
+            ? `Laba kotor tercatat ${formatRupiah(ts.grossProfit)} dengan margin ${fmtPct(ts.marginPct)}. Rata-rata transaksi ${formatRupiah(tAov)}.`
+            : `Rata-rata nilai transaksi ${formatRupiah(tAov)}.`,
+          metrics: [
+            { label: 'Omzet', value: formatRupiah(ts.totalRevenue), tone: 'brand' },
+            ...(options.canViewCogs
+              ? [
+                  { label: 'Laba Kotor', value: formatRupiah(ts.grossProfit), tone: ts.grossProfit >= 0 ? 'success' as const : 'danger' as const },
+                  { label: 'Margin Kotor', value: fmtPct(ts.marginPct), tone: ts.marginPct >= 20 ? 'success' as const : 'warning' as const },
+                ]
+              : []),
+            { label: 'Transaksi', value: formatInteger(ts.transactionCount), tone: 'neutral' },
+          ],
+          items: [],
+          notes: tNotes,
+        },
+        [],
+        greetingPrefix,
+      );
+    }
+
     if (!snapshot.hasTransactionsInPeriod) {
       return finalizeResponse({
         ...base,
@@ -703,8 +1283,6 @@ function buildLocalResponse(
     }
 
     const b = snapshot.business;
-    const isPaymentQuery = /pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/.test(qNormalized);
-    const isAovQuery = /per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|per struk/.test(qNormalized);
     const paymentMixText =
       snapshot.sales.paymentMix.length > 0
         ? `Komposisi pembayaran: ${snapshot.sales.paymentMix
@@ -832,18 +1410,26 @@ function buildLocalResponse(
     const isFefoRuleQuery = /bagaimana|aturan|urutan|terlebih dahulu|pertama|memilih|menentukan/.test(
       query.toLowerCase(),
     );
+    const isFefoPriorityQuery = !isFefoRuleQuery && /\bfefo\b|prioritas|diprioritaskan/.test(qNormalized);
+    const topPriorityBatch = soon[0];
     return finalizeResponse({
       ...base,
       headline: isFefoRuleQuery
         ? 'Urutan batch memakai FEFO (First Expired, First Out)'
-        : exp.length + soon.length > 0
-          ? `${formatInteger(exp.length)} batch kedaluwarsa & ${formatInteger(soon.length)} batch ≤ 30 hari`
-          : 'Tidak ada batch kedaluwarsa atau mendekati kedaluwarsa',
+        : isFefoPriorityQuery
+          ? topPriorityBatch
+            ? `Prioritas FEFO: ${topPriorityBatch.productName} (${formatInteger(topPriorityBatch.daysLeft)} hr)`
+            : 'Prioritas FEFO: tidak ada batch mendesak ≤ 30 hari'
+          : exp.length + soon.length > 0
+            ? `${formatInteger(exp.length)} batch kedaluwarsa & ${formatInteger(soon.length)} batch ≤ 30 hari`
+            : 'Tidak ada batch kedaluwarsa atau mendekati kedaluwarsa',
       summary: isFefoRuleQuery
         ? `Sistem otomatis memprioritaskan batch layak jual dengan tanggal kedaluwarsa paling dekat (split-batch bila satu batch tidak cukup) dan memblokir batch kedaluwarsa/karantina saat checkout. Saat ini terdapat ${formatInteger(exp.length)} batch kedaluwarsa dan ${formatInteger(soon.length)} batch ≤ 30 hari${options.canViewCogs ? ` (total risiko HPP ${formatRupiah(totalRisk)})` : ''}.`
-        : options.canViewCogs
-          ? `Total potensi risiko HPP mencapai ${formatRupiah(totalRisk)} (${formatRupiah(snapshot.expiry.totalExpiredLossRisk)} sudah kedaluwarsa, ${formatRupiah(snapshot.expiry.totalExpiringSoonRisk)} mendekati kedaluwarsa).`
-          : `Prioritaskan penjualan FEFO untuk batch dengan sisa hari terpendek dan lakukan write-off pada batch yang sudah melewati tanggal kedaluwarsa.`,
+        : isFefoPriorityQuery
+          ? `${topPriorityBatch ? `Berdasarkan aturan FEFO (First Expired, First Out), batch layak jual paling mendesak adalah ${topPriorityBatch.batchCode} — ${topPriorityBatch.productName} (sisa ${formatInteger(topPriorityBatch.daysLeft)} hr, ${formatInteger(topPriorityBatch.remainingBaseQty)} ${topPriorityBatch.baseUnit}). ` : ''}Saat ini terdapat ${formatInteger(exp.length)} batch kedaluwarsa & ${formatInteger(soon.length)} batch ≤ 30 hari${options.canViewCogs ? ` dengan total risiko HPP ${formatRupiah(totalRisk)} (${formatRupiah(snapshot.expiry.totalExpiredLossRisk)} sudah kedaluwarsa, ${formatRupiah(snapshot.expiry.totalExpiringSoonRisk)} mendekati kedaluwarsa)` : ''}.`
+          : options.canViewCogs
+            ? `Total potensi risiko HPP mencapai ${formatRupiah(totalRisk)} (${formatRupiah(snapshot.expiry.totalExpiredLossRisk)} sudah kedaluwarsa, ${formatRupiah(snapshot.expiry.totalExpiringSoonRisk)} mendekati kedaluwarsa).`
+            : `Prioritaskan penjualan FEFO untuk batch dengan sisa hari terpendek dan lakukan write-off pada batch yang sudah melewati tanggal kedaluwarsa.`,
       metrics: [
         { label: 'Kedaluwarsa', value: formatInteger(exp.length), tone: exp.length > 0 ? 'danger' : 'success' },
         { label: '≤ 30 Hari', value: formatInteger(soon.length), tone: soon.length > 0 ? 'warning' : 'success' },
@@ -883,20 +1469,36 @@ function buildLocalResponse(
     }
 
     const isSlowQuery =
-      /(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|0\s+terjual|lambat|\bslow\b|tidak bergerak/.test(qNormalized);
+      /(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|lambat|\bslow\b|tidak bergerak/.test(qNormalized);
     const slowFirst = snapshot.sales.slowProducts;
+    const rankMetric = detectRankingMetric(query);
+    const rankedProducts =
+      rankMetric === 'qty'
+        ? snapshot.sales.topProductsByQty
+        : rankMetric === 'grossProfit'
+          ? snapshot.sales.topProductsByGrossProfit
+          : snapshot.sales.topProductsByRevenue;
+    const rankBasisLabel =
+      rankMetric === 'qty'
+        ? 'berdasarkan jumlah unit terjual'
+        : rankMetric === 'grossProfit'
+          ? 'berdasarkan kontribusi laba kotor'
+          : 'berdasarkan omzet bersih';
+    const topProduct = rankedProducts[0];
     return finalizeResponse({
       ...base,
       headline: isSlowQuery
         ? slowFirst.length > 0
           ? `${formatInteger(slowFirst.length)} SKU belum terjual: ${slowFirst[0]!.name}`
           : `Seluruh SKU aktif mencatat penjualan dalam ${snapshot.periodDays} hari`
-        : `Produk terlaris: ${snapshot.sales.topProducts[0]?.name ?? '—'}`,
+        : topProduct
+          ? `Produk terlaris (${rankBasisLabel}): ${topProduct.name}`
+          : 'Produk terlaris: —',
       summary: isSlowQuery
         ? slowFirst.length > 0
           ? `Terdapat ${formatInteger(slowFirst.length)} SKU tanpa pergerakan penjualan selama ${snapshot.periodDays} hari terakhir: ${slowFirst.map((p) => `${p.name} (${p.sku})`).join(', ')}.`
           : `Tidak ada SKU tanpa pergerakan pada periode ${snapshot.periodDays} hari.`
-        : `Analisis ${snapshot.periodDays} hari mencakup ${formatInteger(snapshot.sales.topProducts.length)} produk aktif teratas dan ${formatInteger(slowFirst.length)} SKU tanpa pergerakan.`,
+        : `Peringkat dihitung ${rankBasisLabel} pada periode ${snapshot.periodDays} hari (${formatDateID(snapshot.business.startDate)} – ${formatDateID(snapshot.business.endDate)})${topProduct ? ` · posisi #1: ${topProduct.name} (${formatInteger(topProduct.qtySold)} ${topProduct.baseUnit} terjual${options.canViewFinancials ? `, ${formatRupiah(topProduct.netRevenue)}` : ''}, stok tersedia ${formatInteger(topProduct.availableStock)} ${topProduct.baseUnit})` : ''}. Terdapat ${formatInteger(slowFirst.length)} SKU tanpa pergerakan.`,
       metrics: [
         { label: 'Transaksi', value: formatInteger(snapshot.business.transactionCount), tone: 'brand' },
         { label: 'Kategori Aktif', value: formatInteger(snapshot.sales.categoryBreakdown.length), tone: 'neutral' },
@@ -905,25 +1507,33 @@ function buildLocalResponse(
       items: isSlowQuery
         ? slowFirst.slice(0, 5).map((p) => ({
             title: `${p.sku} — ${p.name}`,
-            detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir.`,
+            detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir · stok tersedia ${formatInteger(p.availableStock)} ${p.baseUnit}.`,
             badge: '0 terjual',
             tone: 'warning' as const,
           }))
         : [
-            ...snapshot.sales.topProducts.slice(0, 4).map((p, idx) => ({
+            ...rankedProducts.slice(0, 4).map((p, idx) => ({
               title: `#${idx + 1} ${p.name}`,
-              detail: `Terjual ${formatInteger(p.qtySold)} ${p.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(p.netRevenue)}` : ''}.`,
-              badge: options.canViewCogs && p.marginPct !== null ? `Margin ${fmtPct(p.marginPct)}` : `${formatInteger(p.qtySold)} ${p.baseUnit}`,
+              detail: `Terjual ${formatInteger(p.qtySold)} ${p.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(p.netRevenue)}` : ''}${options.canViewCogs && rankMetric === 'grossProfit' ? ` · laba kotor ${formatRupiah(p.grossProfit)}` : ''} · stok ${formatInteger(p.availableStock)} ${p.baseUnit}.`,
+              badge:
+                rankMetric === 'qty'
+                  ? `${formatInteger(p.qtySold)} ${p.baseUnit}`
+                  : options.canViewCogs && p.marginPct !== null
+                    ? `Margin ${fmtPct(p.marginPct)}`
+                    : `${formatInteger(p.qtySold)} ${p.baseUnit}`,
               tone: 'success' as const,
             })),
             ...slowFirst.slice(0, 2).map((p) => ({
               title: `Kurang laku: ${p.name}`,
-              detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir.`,
+              detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir · stok tersedia ${formatInteger(p.availableStock)} ${p.baseUnit}.`,
               badge: '0 terjual',
               tone: 'warning' as const,
             })),
           ],
-      notes: ['Perhitungan omzet bersih telah memperhitungkan prorata diskon transaksi dan retur.'],
+      notes: [
+        `Urutan produk memakai definisi eksplisit: ${rankBasisLabel}.`,
+        'Perhitungan omzet bersih telah memperhitungkan prorata diskon transaksi dan retur.',
+      ],
     }, [], greetingPrefix);
   }
 
@@ -950,9 +1560,7 @@ function buildLocalResponse(
       /(?:terbesar|tertinggi|terbanyak|paling besar|paling tinggi|paling menguntungkan|kontribusi laba|kontribusi profit)/.test(
         qLower,
       ) && !/terendah|kecil|tipis|perlu diperhatikan/.test(qLower);
-    const topProfitList = snapshot.sales.topProducts
-      .toSorted((a, b) => b.grossProfit - a.grossProfit)
-      .slice(0, 4);
+    const topProfitList = snapshot.sales.topProductsByGrossProfit.slice(0, 4);
     const hppRatioPct =
       snapshot.business.revenue > 0
         ? (snapshot.profit.totalCogsInPeriod / snapshot.business.revenue) * 100
@@ -1039,6 +1647,89 @@ export async function queryBiCopilot(
   }
   const proxyUrl = options.proxyUrl ?? readBiProxyUrl();
 
+  const temporalOverride = detectTemporalOverride(query, state, periodDays);
+  const basePromptCtx = buildStructuredPromptContext(snapshot, query, options);
+  const promptCtx =
+    temporalOverride && options.canViewFinancials
+      ? {
+          ...basePromptCtx,
+          requestedPeriod: {
+            temporalIntent: temporalOverride.key,
+            timezone: 'Asia/Jakarta',
+            label: temporalOverride.label,
+            startDate: temporalOverride.summary.startDate,
+            endDate: temporalOverride.summary.endDate,
+            revenue: temporalOverride.summary.totalRevenue,
+            transactionCount: temporalOverride.summary.transactionCount,
+            ...(options.canViewCogs
+              ? {
+                  grossProfit: temporalOverride.summary.grossProfit,
+                  marginPct: Number(temporalOverride.summary.marginPct.toFixed(2)),
+                }
+              : {}),
+            ...(temporalOverride.note ? { note: temporalOverride.note } : {}),
+          },
+          ...(temporalOverride.comparison
+            ? {
+                comparisonPeriod: {
+                  temporalIntent: temporalOverride.comparison.key,
+                  timezone: 'Asia/Jakarta',
+                  label: temporalOverride.comparison.label,
+                  startDate: temporalOverride.comparison.summary.startDate,
+                  endDate: temporalOverride.comparison.summary.endDate,
+                  revenue: temporalOverride.comparison.summary.totalRevenue,
+                  transactionCount: temporalOverride.comparison.summary.transactionCount,
+                  ...(options.canViewCogs
+                    ? {
+                        grossProfit: temporalOverride.comparison.summary.grossProfit,
+                        marginPct: Number(temporalOverride.comparison.summary.marginPct.toFixed(2)),
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+        }
+      : basePromptCtx;
+  const extraVerifiedNums =
+    temporalOverride && options.canViewFinancials
+      ? [
+          temporalOverride.summary.totalRevenue,
+          temporalOverride.summary.transactionCount,
+          temporalOverride.summary.transactionCount > 0
+            ? Math.round(temporalOverride.summary.totalRevenue / temporalOverride.summary.transactionCount)
+            : 0,
+          ...(options.canViewCogs
+            ? [temporalOverride.summary.grossProfit, temporalOverride.summary.marginPct]
+            : []),
+          ...(temporalOverride.comparison
+            ? [
+                temporalOverride.comparison.summary.totalRevenue,
+                temporalOverride.comparison.summary.transactionCount,
+                Math.abs(
+                  temporalOverride.summary.totalRevenue -
+                    temporalOverride.comparison.summary.totalRevenue,
+                ),
+                ...(temporalOverride.comparison.summary.totalRevenue > 0
+                  ? [
+                      Math.abs(
+                        ((temporalOverride.summary.totalRevenue -
+                          temporalOverride.comparison.summary.totalRevenue) /
+                          temporalOverride.comparison.summary.totalRevenue) *
+                          100,
+                      ),
+                    ]
+                  : []),
+                ...(options.canViewCogs
+                  ? [
+                      temporalOverride.comparison.summary.grossProfit,
+                      temporalOverride.comparison.summary.marginPct,
+                    ]
+                  : []),
+              ]
+            : []),
+        ]
+      : [];
+
   if (proxyUrl) {
     const fetchFn = options.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
     if (fetchFn) {
@@ -1052,7 +1743,7 @@ export async function queryBiCopilot(
           signal: controller.signal,
           body: JSON.stringify({
             query,
-            context: buildStructuredPromptContext(snapshot, query, options),
+            context: promptCtx,
           }),
         });
 
@@ -1077,34 +1768,70 @@ export async function queryBiCopilot(
           throw new Error('Respons JSON dari proxy AI tidak valid.');
         }
 
-        const headline =
+        const rawHeadline =
           typeof data.headline === 'string' && data.headline.trim().length > 0
             ? data.headline.trim()
             : typeof (data.answer as Record<string, unknown> | undefined)?.headline === 'string'
               ? String((data.answer as Record<string, unknown>).headline).trim()
               : '';
-        const summary =
+        const rawSummary =
           typeof data.summary === 'string' && data.summary.trim().length > 0
             ? data.summary.trim()
             : typeof (data.answer as Record<string, unknown> | undefined)?.summary === 'string'
               ? String((data.answer as Record<string, unknown>).summary).trim()
               : '';
 
-        if (!headline || !summary) {
+        if (!rawHeadline || !rawSummary) {
           throw new Error('Skema respons AI tidak sesuai kontrak.');
         }
 
+        // BUG-02: Normalisasi teks untuk mencegah kebocoran nama field internal mentah
+        const headline = normalizeUserFacingText(rawHeadline);
+        const summary = normalizeUserFacingText(rawSummary);
+        const combinedText = `${headline}\n${summary}`;
+
         // Validasi anti-halusinasi angka terhadap context terverifikasi
-        const unverified = findUnverifiedNumbers(`${headline}\n${summary}`, snapshot);
+        const unverified = findUnverifiedNumbers(combinedText, snapshot, extraVerifiedNums);
         if (unverified.length > 0) {
           throw new Error(
             `Jawaban Gemini memuat angka tidak terverifikasi (${unverified.slice(0, 3).join(', ')}).`,
           );
         }
 
-        const localBaseline = buildLocalResponse(snapshot, query, options);
+        // BUG-01: Validasi tanggal eksplisit terhadap sumber waktu aplikasi (Asia/Jakarta)
+        const extraAllowedDates = temporalOverride
+          ? [
+              temporalOverride.summary.startDate,
+              temporalOverride.summary.endDate,
+              ...(temporalOverride.comparison
+                ? [
+                    temporalOverride.comparison.summary.startDate,
+                    temporalOverride.comparison.summary.endDate,
+                  ]
+                : []),
+            ]
+          : [];
+        const unverifiedDates = findUnverifiedDates(combinedText, snapshot, extraAllowedDates);
+        if (unverifiedDates.length > 0) {
+          throw new Error(
+            `Jawaban Gemini memuat tanggal di luar sumber waktu aplikasi (${unverifiedDates.slice(0, 3).join(', ')}).`,
+          );
+        }
+
+        // Pastikan tidak ada nama field internal tersisa setelah normalisasi
+        const leakedFields = findLeakedInternalFields(combinedText);
+        if (leakedFields.length > 0) {
+          throw new Error(
+            `Jawaban Gemini memuat field internal (${leakedFields.slice(0, 3).join(', ')}).`,
+          );
+        }
+
+        const localBaseline = buildLocalResponse(snapshot, query, options, undefined, state);
         const recommendations = Array.isArray(data.recommendations)
-          ? data.recommendations.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+          ? data.recommendations
+              .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+              .map((r) => normalizeUserFacingText(r))
+              .filter((r) => r.length > 0)
           : [];
         const modelName = typeof data.model === 'string' ? data.model : undefined;
 
@@ -1134,12 +1861,12 @@ export async function queryBiCopilot(
           err instanceof Error && err.name === 'AbortError'
             ? 'Koneksi Gemini timeout. Menampilkan Local Analytics (Rule-Based).'
             : `${err instanceof Error ? err.message : 'Layanan AI tidak tersedia.'} Menampilkan Local Analytics (Rule-Based).`;
-        return buildLocalResponse(snapshot, query, options, reason);
+        return buildLocalResponse(snapshot, query, options, reason, state);
       } finally {
         clearTimeout(timer);
       }
     }
   }
 
-  return buildLocalResponse(snapshot, query, options);
+  return buildLocalResponse(snapshot, query, options, undefined, state);
 }
