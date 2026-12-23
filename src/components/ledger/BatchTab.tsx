@@ -207,7 +207,9 @@ export function BatchTab() {
           </label>
         </div>
         <p role="status" className="mt-3 border-t border-[#EFEFF6] pt-2.5 text-xs font-medium text-[#5B5B73]">
-          <strong className="text-ink">{rows.length}</strong> batch ditampilkan.
+          <strong className="text-ink">{rows.length}</strong> batch ditampilkan · Urutan otomatis memakai{' '}
+          <strong className="text-ink">FEFO (First Expired, First Out)</strong>: jika ada dua batch, batch yang
+          kedaluwarsanya lebih dahulu dijual lebih dahulu.
         </p>
       </Card>
 

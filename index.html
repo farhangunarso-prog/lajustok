@@ -3,17 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LAJUSTOK — Manajemen Bisnis &amp; Persediaan FEFO</title>
+    <title>LAJUSTOK — Sistem Manajemen Inventori dan Operasional UKM</title>
     <meta
       name="description"
-      content="LAJUSTOK adalah sistem manajemen bisnis dan inventori berbasis FEFO, kasir multi-satuan, perlindungan anti-overselling, dan ledger kartu stok permanen untuk operasional bisnis."
+      content="LAJUSTOK membantu usaha ritel dan distributor UKM mengelola stok, pembelian, penjualan, kedaluwarsa barang dengan FEFO, kasir, dan laporan bisnis dalam satu sistem."
     />
     <meta name="robots" content="index, follow" />
     <meta name="theme-color" content="#211D49" />
-    <meta property="og:title" content="LAJUSTOK — Manajemen Bisnis &amp; Persediaan FEFO" />
+    <meta property="og:site_name" content="LAJUSTOK" />
+    <meta property="og:title" content="LAJUSTOK — Sistem Manajemen Inventori dan Operasional UKM" />
     <meta
       property="og:description"
-      content="Sistem manajemen bisnis, inventori FEFO multi-satuan, POS anti-overselling, dan kartu stok permanen untuk distributor dan UKM."
+      content="Kelola persediaan, pembelian, penjualan, kedaluwarsa stok dengan FEFO, kasir, dan laporan bisnis untuk usaha ritel dan distributor UKM."
     />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="id_ID" />
@@ -24,22 +25,31 @@
       html,body{margin:0;background:#F7F7FB;color:#202033;font-family:"Manrope",ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
       .ls-shell{min-height:100dvh;padding:20px;max-width:1280px;margin:0 auto}
       .ls-top{border-bottom:1px solid #E8E7F0;padding-bottom:14px;margin-bottom:18px}
-      .ls-title{margin:0;font-size:1.125rem;font-weight:700;color:#202033}
-      .ls-sub{margin:4px 0 0;font-size:.8125rem;color:#5B5B73}
+      .ls-title{margin:0;font-size:1.25rem;font-weight:800;color:#202033}
+      .ls-sub{margin:6px 0 0;font-size:.875rem;line-height:1.5;color:#5B5B73}
       .ls-card{border-radius:16px;border:1px solid #E8E7F0;background:#FFFFFF;padding:18px;box-shadow:0 1px 2px rgba(23,20,50,.04)}
+      .ls-list{margin:10px 0 0;padding-left:18px;font-size:.875rem;line-height:1.6;color:#202033}
+      .ls-status{margin:12px 0 0;font-size:.8125rem;color:#5B5B73}
     </style>
   </head>
   <body class="bg-canvas text-ink antialiased selection:bg-accent/20 selection:text-sidebar">
     <div id="root">
-      <div class="ls-shell" aria-busy="true">
-        <div class="ls-top">
-          <p class="ls-title">Dashboard Operasional — LAJUSTOK</p>
-          <p class="ls-sub">Memuat sistem manajemen bisnis &amp; inventori FEFO multi-satuan…</p>
-        </div>
-        <div class="ls-card">
-          <p class="ls-sub">Menyiapkan data batch, FEFO engine, dan ringkasan operasional.</p>
-        </div>
-      </div>
+      <main class="ls-shell" aria-busy="true">
+        <header class="ls-top">
+          <h1 class="ls-title">LAJUSTOK — Sistem Operasional dan Manajemen Inventori untuk Usaha Ritel dan Distributor UKM</h1>
+          <p class="ls-sub">Kelola persediaan, pembelian, penjualan, kedaluwarsa stok, dan laporan bisnis dalam satu sistem operasional yang praktis.</p>
+        </header>
+        <section class="ls-card" aria-label="Ringkasan fungsi utama LAJUSTOK">
+          <ul class="ls-list">
+            <li><strong>Inventori multi-satuan:</strong> kelola stok dalam satuan beli dan jual yang fleksibel.</li>
+            <li><strong>Pembelian (PO):</strong> catat stok masuk dan batch baru dari supplier.</li>
+            <li><strong>Kasir / POS:</strong> transaksi penjualan cepat dengan validasi stok otomatis.</li>
+            <li><strong>FEFO (First Expired, First Out):</strong> dahulukan pengeluaran barang dengan tanggal kedaluwarsa paling dekat.</li>
+            <li><strong>Laporan bisnis:</strong> pantau omzet, HPP, margin, dan riwayat kartu stok.</li>
+          </ul>
+          <p class="ls-status" aria-live="polite">Menyiapkan aplikasi operasional LAJUSTOK…</p>
+        </section>
+      </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

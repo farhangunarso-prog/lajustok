@@ -712,7 +712,7 @@ export function Dashboard() {
               </div>
             ) : (
               <p className="rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] px-3 py-2 text-[11px] leading-snug text-[#5B5B73]">
-                Seluruh aksi terhubung langsung ke mesin FEFO dan kartu stok permanen.
+                Seluruh aksi memakai metode <strong className="text-ink">FEFO (First Expired, First Out)</strong> — barang dengan tanggal kedaluwarsa paling dekat dikeluarkan lebih dulu — dan tercatat di kartu stok permanen.
               </p>
             )}
           </SpotlightCard>
@@ -927,6 +927,9 @@ export function Dashboard() {
             {priorityTab === 'expiry' ? (
               <TabPanel idPrefix="dashboard-priority" id="expiry">
                 <div className="flex flex-1 flex-col gap-2.5">
+                  <p className="text-xs leading-snug text-[#5B5B73]">
+                    <strong className="text-ink">FEFO (First Expired, First Out):</strong> mendahulukan barang yang tanggal kedaluwarsanya paling dekat agar tidak terbuang.
+                  </p>
                   {promo.suggestions.length === 0 ? (
                     <EmptyState
                       icon={CalendarClock}

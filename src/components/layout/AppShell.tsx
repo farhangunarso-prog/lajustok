@@ -614,7 +614,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="min-w-0">
                 <p className="truncate text-base font-extrabold tracking-tight text-white">LAJUSTOK</p>
                 <p className="truncate text-[11px] font-medium text-[#C5C1DE]">
-                  Bisnis &amp; Persediaan FEFO
+                  Inventori &amp; Operasional UKM
                 </p>
               </div>
             ) : null}

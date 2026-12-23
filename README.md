@@ -10,13 +10,13 @@
 
 **Perguruan Tinggi:** Universitas Teknokrat Indonesia
 
-**Status proyek:** Siap dinilai (Produksi Cloud Supabase RLS + Cloudflare Pages)
+**Status proyek:** Siap dinilai (Pure Demo Mode — JSON lokal + `localStorage`, hosting Cloudflare Pages)
 
 ---
 
 ## 1. Ringkasan Proyek
 
-**LajuStok** adalah aplikasi web operasional *enterprise-ready* berarsitektur **Dual-Mode (Supabase Cloud PostgreSQL RLS + Local Sandbox)** untuk distributor dan agen bahan baku kafe serta toko kue skala UKM di Indonesia. Pelaku usaha pada segmen ini menghadapi empat tantangan harian: konversi satuan beli-jual yang beragam (`Dus`, `Box`, `Karung`, `Pack` ↔ satuan dasar), risiko kerugian akibat bahan kedaluwarsa (*expired waste*), *overselling* ketika satu SKU dijual dalam beberapa satuan sekaligus, serta pencatatan mutasi stok yang tidak terlacak antar-staf.
+**LAJUSTOK — Sistem Operasional dan Manajemen Inventori untuk Usaha Ritel dan Distributor UKM.** Kelola persediaan, pembelian, penjualan, kedaluwarsa stok, dan laporan bisnis dalam satu sistem operasional yang praktis. Pelaku usaha pada segmen ini menghadapi empat tantangan harian: konversi satuan beli-jual yang beragam (`Dus`, `Box`, `Karung`, `Pack` ↔ satuan dasar), risiko kerugian akibat bahan kedaluwarsa (*expired waste*), *overselling* ketika satu SKU dijual dalam beberapa satuan sekaligus, serta pencatatan mutasi stok yang tidak terlacak antar-staf.
 
 LajuStok menyelesaikan masalah tersebut dengan arsitektur **Single Source of Truth berbasis batch** (tanpa menyimpan field `stock` terpisah pada produk), alokasi **FEFO (*First Expired, First Out*) *split-batch* otomatis** lengkap dengan perhitungan HPP/COGS per batch dan RPC server `FOR UPDATE`, validasi **anti-overselling akumulatif lintas baris & satuan**, **Autentikasi Multi-User Supabase + Row Level Security (`Pemilik`, `Kasir`, `Staf Gudang`)**, **Kartu Stok (*append-only immutable ledger*)**, serta fitur pencegahan kerugian seperti **Draf PO 1-klik per supplier**, **Estimasi Sisa Hari Stok (`daysOfInventory`)**, **Simulasi Penyelamatan Margin FEFO**, **Stock Opname**, **Mode Barcode Scanner**, **Pratinjau Nota (`58mm`/`80mm`/`A4` + WhatsApp)**, dan **Ekspor CSV / Backup JSON portabel**.
 
