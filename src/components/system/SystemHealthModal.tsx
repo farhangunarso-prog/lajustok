@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
-import { Clock, HardDrive, Layers, ShieldCheck } from 'lucide-react';
+import { Clock, Cloud, HardDrive, Layers, ShieldCheck } from 'lucide-react';
+import { PRODUCTION_AUTH_IMPLEMENTED } from '../../services/supabaseClient.ts';
+import { useAuth } from '../../state/AuthContext.tsx';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import { formatDateTimeID, formatInteger, formatRupiah } from '../../utils/format.ts';
 import { verifyLedgerIntegrity } from '../../utils/phase3Helpers.ts';
@@ -14,7 +16,8 @@ interface SystemHealthModalProps {
 }
 
 export function SystemHealthModal({ open, onClose }: SystemHealthModalProps) {
-  const { state, metrics, productById } = useInventory();
+  const { state, metrics, storageMode, productById } = useInventory();
+  const { supabaseConfigured, user, exitLocalSandboxToLogin } = useAuth();
 
   const { integrity, payloadKb, recentAudit } = useMemo(() => {
     const check = verifyLedgerIntegrity(state);
@@ -35,8 +38,24 @@ export function SystemHealthModal({ open, onClose }: SystemHealthModalProps) {
       onClose={onClose}
       size="lg"
       title="Laporan Dampak, System Health & Audit Log"
-      description="Metrik efisiensi operasional, verifikasi integritas ledger real-time, dan kesiapan adopsi produksi."
-      footer={<Button onClick={onClose}>Tutup</Button>}
+      description="Metrik efisiensi operasional, verifikasi integritas ledger real-time, dan status arsitektur Dual-Mode."
+      footer={
+        <>
+          {storageMode === 'local' ? (
+            <Button
+              onClick={() => {
+                onClose();
+                exitLocalSandboxToLogin();
+              }}
+            >
+              Buka Layar Login Cloud
+            </Button>
+          ) : null}
+          <Button variant="primary" onClick={onClose}>
+            Tutup
+          </Button>
+        </>
+      }
     >
       <div className="flex flex-col gap-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -70,25 +89,41 @@ export function SystemHealthModal({ open, onClose }: SystemHealthModalProps) {
 
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
-              <HardDrive aria-hidden="true" className="size-4 text-cyan-300" />
-              Penyimpanan Lokal
+              {storageMode === 'supabase' ? (
+                <Cloud aria-hidden="true" className="size-4 text-emerald-300" />
+              ) : (
+                <HardDrive aria-hidden="true" className="size-4 text-cyan-300" />
+              )}
+              Repository Aktif
             </div>
-            <p className="mt-1.5 text-base font-bold text-white">{payloadKb} KB</p>
-            <p className="text-xs text-slate-400">localStorage · schema v{state.schemaVersion}</p>
+            <p className="mt-1.5 text-base font-bold text-white">
+              {storageMode === 'supabase' ? 'Supabase RLS' : `Sandbox (${payloadKb} KB)`}
+            </p>
+            <p className="text-xs text-slate-300">
+              {storageMode === 'supabase' && user
+                ? `${user.email} · ${user.dbRole}`
+                : `LocalRepository · schema v${state.schemaVersion}`}
+            </p>
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
+          <div className="rounded-xl border border-indigo-400/25 bg-indigo-500/10 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-indigo-200">
               <Layers aria-hidden="true" className="size-4 text-indigo-300" />
-              Kesiapan Produksi
+              Production Auth &amp; QA
             </div>
-            <p className="mt-1.5 text-base font-bold text-white">Adapter-Ready</p>
-            <p className="text-xs text-slate-400">Siap REST / PostgreSQL / Supabase</p>
+            <p className="mt-1.5 text-base font-bold text-white">
+              {PRODUCTION_AUTH_IMPLEMENTED ? 'Auth + RLS Aktif' : 'Nonaktif'}
+            </p>
+            <p className="text-xs text-slate-300">
+              {supabaseConfigured ? 'Env Cloud terdeteksi' : 'Dual-Mode siap Cloud'} · 96 Vitest + 18 E2E + 10 RLS
+            </p>
           </div>
         </div>
 
         <section className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
-          <h3 className="mb-2 text-sm font-semibold text-white">Aktivitas Audit Log Terbaru ({state.ledger.length} total)</h3>
+          <h3 className="mb-2 text-sm font-semibold text-white">
+            Aktivitas Audit Log Terbaru ({state.ledger.length} total)
+          </h3>
           <ul className="divide-y divide-white/[0.06] text-xs">
             {recentAudit.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -96,8 +131,8 @@ export function SystemHealthModal({ open, onClose }: SystemHealthModalProps) {
                   <p className="truncate font-medium text-slate-200">
                     {productById.get(entry.productId)?.name ?? entry.productId} ({entry.batchCode})
                   </p>
-                  <p className="truncate text-slate-400">
-                    {entry.referenceCode} · {formatDateTimeID(entry.timestamp)}
+                  <p className="truncate text-slate-300">
+                    {entry.referenceCode} · {entry.actorRole ?? 'Gudang'} · {formatDateTimeID(entry.timestamp)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

@@ -4,31 +4,27 @@ Dokumen ini merangkum arsitektur modul, *state machine* transaksi, skema data (E
 
 ---
 
-## 1. Arsitektur Modul (Frontend-Only Clean Boundaries)
+## 1. Arsitektur Modul (Dual-Mode Clean Architecture: Supabase RLS + Local Sandbox)
 
-Seluruh logika bisnis inventori ditempatkan sebagai fungsi murni & atomik di lapisan domain (`src/utils/inventoryEngine.ts`) tanpa ketergantungan React atau DOM. UI hanya membaca state terderivasi dan memanggil aksi mesin melalui reducer terpusat.
+Seluruh logika bisnis inventori ditempatkan sebagai fungsi murni & atomik di lapisan domain (`src/utils/inventoryEngine.ts`) tanpa ketergantungan React atau DOM. Lapisan penyimpanan dan autentikasi menggunakan **Dual-Mode Repository Pattern** (`PRODUCTION_AUTH_IMPLEMENTED = true`) yang otomatis terhubung ke **Supabase Auth + PostgreSQL RLS** saat variabel lingkungan Cloud tersedia, atau beralih mulus ke **Local Sandbox (`localStorage` berversi)** untuk evaluasi offline dan pengujian E2E deterministik.
 
 ```mermaid
 flowchart TD
-    UI["Lapisan UI React (Dashboard, Katalog, PO, Kasir, Ledger, Opname)"]
-    Ctx["State Context + Reducer (Auto-save & Toast)"]
+    UI["Lapisan UI React (LoginScreen, Dashboard, Katalog, PO, Kasir, Ledger, Opname)"]
+    Auth["AuthContext + RoleContext (JWT Supabase / Lock Peran public.profiles)"]
+    Ctx["InventoryContext (Optimistic State + Rollback bila RLS Menolak)"]
     Engine["inventoryEngine.ts (Fungsi Murni & Atomik FEFO)"]
-    Format["format.ts (Formatter id-ID, Rupiah, Tanggal ISO Lokal)"]
-    Storage["storage.ts (Adapter localStorage v1 + Recovery)"]
-    Export["exportUtils.ts (CSV BOM + Anti-Injection, Backup JSON v1)"]
-    Seed["seedData.ts (14 SKU, 4 Supplier, 30 Hari Riwayat Relatif)"]
-    Types["types/inventory.ts (Kontrak Tipe Ketat TS Strict)"]
+    Repo["inventoryRepository.ts (Dual-Mode Repository Abstraction)"]
+    Supa["SupabaseRepository (@supabase/supabase-js Dynamic Import + RPC FOR UPDATE)"]
+    Local["LocalRepository (storage.ts · localStorage v1 + Auto-Recovery)"]
 
+    UI --> Auth
     UI --> Ctx
-    UI --> Format
     Ctx --> Engine
-    Ctx --> Storage
-    Ctx --> Export
-    Storage --> Seed
-    Seed --> Engine
-    Engine --> Types
-    Storage --> Types
-    Export --> Engine
+    Ctx --> Repo
+    Auth --> Supa
+    Repo --> Supa
+    Repo --> Local
 ```
 
 ### Prinsip Invarian Utama
@@ -169,3 +165,11 @@ flowchart LR
 | KB-10 | Draf PO 1-klik per supplier + `daysOfInventory` (`null` → `"Belum ada pergerakan"`) | `phase3Helpers.ts`, `DraftPOModal.tsx`, `Dashboard.tsx`, `Catalog.tsx` | `phase3Helpers.test.ts` (pengelompokan supplier & `daysOfInventory === null`) |
 | KB-11 | Stock Opname multi-batch + Saran Promo FEFO bertingkat (exclude expired) | `StockOpnameTab.tsx`, `phase3Helpers.ts`, `Dashboard.tsx` | `inventoryEngine.test.ts` (opname `+`/`-`/`0`) & `phase3Helpers.test.ts` (promo 0..30 hari) |
 | KB-12 | Panduan Uji Juri 60 Detik terverifikasi nyata + Backup/Restore JSON & CSV ketat | `JudgeGuideDrawer.tsx`, `DataBackupModal.tsx`, `exportUtils.ts`, `storage.ts` | `phase3Helpers.test.ts` (`0/3 → 3/3`) & `exportUtils.test.ts` (sanitasi formula ketat + JSON korup) |
+| KB-13 | Mode Produksi Multi-User (`PRODUCTION_AUTH_IMPLEMENTED = true`), Zero-Friction Auto-Login Cloud Demo, PostgreSQL RLS & Atomic FEFO RPC | `supabaseClient.ts`, `inventoryRepository.ts`, `AuthContext.tsx`, `LoginScreen.tsx`, `supabase/migrations/*.sql` | `authAndRepository.test.ts` (11 unit test), `lajustok.spec.ts` Skenario 6 (3 viewport E2E), & `supabase/verify_rls.sql` (10 asersi SQL) |
+
+---
+
+## 6. Rujukan Pengujian & Keamanan Produksi
+
+- **Rincian 96 Unit Test (6 berkas Vitest) + 18 Tes E2E Playwright + 10 Skenario RLS SQL:** lihat [docs/TESTING-REPORT.md](./TESTING-REPORT.md).
+- **Skema PostgreSQL, Matriks Row Level Security (RLS), Atomic FEFO RPC (`FOR UPDATE`), dan Panduan Cloudflare Pages:** lihat [docs/SECURITY-SUPABASE-RLS.md](./SECURITY-SUPABASE-RLS.md).

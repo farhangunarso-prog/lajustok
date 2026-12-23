@@ -14,9 +14,9 @@
 
 ## 1. Ringkasan Proyek
 
-**LajuStok** adalah aplikasi web operasional *frontend-only* untuk distributor dan agen bahan baku kafe serta toko kue skala UKM di Indonesia. Pelaku usaha pada segmen ini menghadapi empat tantangan harian: konversi satuan beli-jual yang beragam (`Dus`, `Box`, `Karung`, `Pack` ↔ satuan dasar), risiko kerugian akibat bahan kedaluwarsa (*expired waste*), *overselling* ketika satu SKU dijual dalam beberapa satuan sekaligus, serta pencatatan mutasi stok yang tidak terlacak.
+**LajuStok** adalah aplikasi web operasional *enterprise-ready* berarsitektur **Dual-Mode (Supabase Cloud PostgreSQL RLS + Local Sandbox)** untuk distributor dan agen bahan baku kafe serta toko kue skala UKM di Indonesia. Pelaku usaha pada segmen ini menghadapi empat tantangan harian: konversi satuan beli-jual yang beragam (`Dus`, `Box`, `Karung`, `Pack` ↔ satuan dasar), risiko kerugian akibat bahan kedaluwarsa (*expired waste*), *overselling* ketika satu SKU dijual dalam beberapa satuan sekaligus, serta pencatatan mutasi stok yang tidak terlacak antar-staf.
 
-LajuStok menyelesaikan masalah tersebut dengan arsitektur **Single Source of Truth berbasis batch** (tanpa menyimpan field `stock` terpisah pada produk), alokasi **FEFO (*First Expired, First Out*) *split-batch* otomatis** lengkap dengan perhitungan HPP/COGS per batch, validasi **anti-overselling akumulatif lintas baris & satuan**, **Kartu Stok (*immutable ledger*)**, serta fitur pencegahan kerugian seperti **Draf PO 1-klik per supplier**, **Estimasi Sisa Hari Stok (`daysOfInventory`)**, **Saran Promo FEFO**, **Stock Opname**, **Cetak Nota & Draf PO**, dan **Ekspor CSV / Backup JSON portabel** tanpa ketergantungan server eksternal.
+LajuStok menyelesaikan masalah tersebut dengan arsitektur **Single Source of Truth berbasis batch** (tanpa menyimpan field `stock` terpisah pada produk), alokasi **FEFO (*First Expired, First Out*) *split-batch* otomatis** lengkap dengan perhitungan HPP/COGS per batch dan RPC server `FOR UPDATE`, validasi **anti-overselling akumulatif lintas baris & satuan**, **Autentikasi Multi-User Supabase + Row Level Security (`Pemilik`, `Kasir`, `Staf Gudang`)**, **Kartu Stok (*append-only immutable ledger*)**, serta fitur pencegahan kerugian seperti **Draf PO 1-klik per supplier**, **Estimasi Sisa Hari Stok (`daysOfInventory`)**, **Simulasi Penyelamatan Margin FEFO**, **Stock Opname**, **Mode Barcode Scanner**, **Pratinjau Nota (`58mm`/`80mm`/`A4` + WhatsApp)**, dan **Ekspor CSV / Backup JSON portabel**.
 
 > **Disclaimer Data Demo:** Seluruh data awal (14 SKU bahan kafe & toko kue, 4 supplier beserta kontak/alamat, stok batch, dan riwayat transaksi 30 hari) adalah **data simulasi/demo** yang tersimpan lokal di `localStorage` browser dan dapat dikembalikan ke kondisi awal kapan saja melalui tombol **Reset Demo**.
 
@@ -39,17 +39,25 @@ LajuStok menyelesaikan masalah tersebut dengan arsitektur **Single Source of Tru
 | 3 | Stok Masuk (Pembelian / PO) & Draf PO 1-Klik | Pemilik / Gudang | Penerimaan PO dengan pratinjau konversi otomatis ke satuan dasar; **Draf PO Otomatis 1-klik** yang mengelompokkan SKU di bawah `reorderPoint` per supplier dalam satuan beli utama (dapat diedit, disalin untuk WhatsApp, dicetak `@media print`, dan diteruskan langsung ke form Terima PO). |
 | 4 | Kasir Keyboard-First, Pratinjau Nota & Retur | Pemilik / Kasir | Split-view desktop anti-terpotong (sidebar auto-collapse) / *bottom sheet* mobile, ikon kategori SKU & pill filter cepat, harga Eceran/Grosir, **pratinjau alokasi FEFO *split-batch* real-time**, validasi **anti-overselling akumulatif**, **Pratinjau Nota Interaktif (`58mm`/`80mm`/`A4`, Salin Teks, WhatsApp, Cetak PDF, tautan Kartu Stok)**, serta **Riwayat & Retur**. |
 | 5 | Kartu Stok (*Immutable Ledger*), Batch & Stock Opname | Pemilik / Gudang | Riwayat mutasi permanen (`PO_MASUK`, `JUAL_KELUAR`, `RETUR_MASUK`, `RETUR_RUSAK`, `OPNAME_KOREKSI`, `WRITE_OFF`) lengkap dengan **Audit Trail Peran (`Pemilik`/`Kasir`/`Gudang`)**, filter SKU/jenis/peran/referensi/tanggal, karantina & *write-off* batch kedaluwarsa, serta tab **Stock Opname**. |
-| 6 | Simulasi Peran RBAC & Uji 60 Detik | Juri / Semua Peran | Switcher peran nyata (`Pemilik`, `Kasir`, `Gudang`) di desktop & mobile dengan Route Guard, Drawer **Uji 60 Detik** (`0/3` → `3/3` terdeteksi otomatis), ekspor CSV ber-BOM UTF-8 + sanitasi *CSV formula injection*, serta Backup/Restore JSON tervalidasi `schemaVersion: 1`. |
+| 6 | Autentikasi Multi-User Supabase RLS, Sandbox Dual-Mode & Uji 60 Detik | Juri / Semua Peran | `PRODUCTION_AUTH_IMPLEMENTED = true`: Login JWT Supabase dengan peran terkunci dari `public.profiles` (`pemilik`, `kasir`, `gudang`) + Quick-Fill akun demo & fallback **Sandbox Lokal** 1-klik, Drawer **Uji 60 Detik** (`0/3` → `3/3`), Ekspor CSV ber-BOM UTF-8 + sanitasi formula, serta Backup/Restore JSON `schemaVersion: 1`. |
 
 ---
 
 ## 4. Teknologi yang Digunakan
 
-- **Frontend:** React 19, TypeScript (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Vite 6, Tailwind CSS v4 (`@import "tailwindcss";` + `@theme`), Lucide React, grafik SVG native ringan.
-- **Sumber data & penyimpanan:** JSON seed deterministik (`src/data/seedData.ts`, relatif terhadap tanggal referensi saat inisialisasi) + `localStorage` berversi (`lajustok_state_v1`, sesi uji juri di `lajustok_session_v1`) dengan pemulihan otomatis bila data korup.
-- **Pengujian:** Vitest + jsdom (unit test logika bisnis, storage, dan ekspor) serta Playwright (E2E browser nyata pada viewport `1440x900`, `1280x720`, dan `390x844`).
-- **Arsitektur teknis:** Lihat dokumen arsitektur, diagram Mermaid, *state machine*, ERD, dan matriks keterlacakan di [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
-- **Hosting:** [Isi nama layanan hosting, mis. Vercel / Netlify / Cloudflare Pages]
+- **Frontend:** React 19, TypeScript (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Vite 6 (kompresi Brotli/Gzip + code splitting), Tailwind CSS v4 (`@import "tailwindcss";` + `@theme`), Lucide React, PWA Web App Manifest.
+- **Autentikasi & Penyimpanan Dual-Mode:**
+  - **Mode Produksi Cloud:** `@supabase/supabase-js` (dimuat dinamis), Supabase Auth JWT, PostgreSQL Row Level Security (`supabase/migrations/001_schema_and_rls.sql`), dan Atomic FEFO Checkout RPC (`supabase/migrations/002_fefo_checkout_rpc.sql`).
+  - **Mode Sandbox Lokal:** JSON seed deterministik (`src/data/seedData.ts`) + `localStorage` berversi (`lajustok_state_v1`) dengan pemulihan otomatis bila data korup.
+- **Pengujian Terverifikasi:**
+  - **Vitest + jsdom:** **6 berkas unit test, 96/96 kasus uji lulus**.
+  - **Playwright E2E:** **18/18 kasus uji lulus** (`6` skenario × `3` proyek viewport `1440x900`, `1280x720`, `390x844` + cek `320x568`).
+  - **SQL RLS & RPC Verification:** **10 skenario asersi keamanan** di [`supabase/verify_rls.sql`](./supabase/verify_rls.sql).
+- **Dokumentasi Teknis:**
+  - Arsitektur, ERD & State Machine: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+  - Laporan Pengujian Eksak (96 Vitest + 18 E2E + 10 RLS): [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md)
+  - Keamanan Supabase RLS & Deploy Cloudflare Pages: [docs/SECURITY-SUPABASE-RLS.md](./docs/SECURITY-SUPABASE-RLS.md)
+- **Hosting:** Cloudflare Pages (`npm run build`, output `dist`)
 
 ---
 
@@ -109,8 +117,8 @@ npm run test:e2e
 | Skenario | Hasil yang diharapkan | Hasil aktual | Status |
 | --- | --- | --- | --- |
 | Buka menu utama & navigasi 5 modul | Seluruh halaman tampil tanpa error Console | 0 `console.error`, 0 `pageerror` di 3 viewport (Playwright E2E) | Lulus |
-| Split-batch FEFO, overselling, retur & opname | Alokasi 2 batch akurat, overselling ditolak, ledger permanen | 84/84 unit test Vitest + E2E Playwright lulus & bertahan setelah reload | Lulus |
-| RBAC multi-peran & Pratinjau Nota (`58mm`/`80mm`/`A4`) | Akses menu & data HPP terfilter peran, nota interaktif & lompat ke Kartu Stok | Terverifikasi otomatis di E2E Playwright lintas viewport (`1440px`, `1280px`, `390px`) | Lulus |
+| Split-batch FEFO, overselling, retur, opname & repository | Alokasi 2 batch akurat, overselling ditolak, guard RLS/RBAC ketat | **96/96 unit test Vitest (6 berkas)** + **18/18 E2E Playwright** lulus | Lulus |
+| Autentikasi Produksi Supabase + RBAC Multi-Peran & Nota | LoginScreen Quick-Fill, peran DB terkunci / Sandbox, nota `58mm`/`80mm`/`A4` | Terverifikasi otomatis di Vitest (`authAndRepository.test.ts`), E2E Skenario 5–6, & `verify_rls.sql` (10 skenario) | Lulus |
 | Navigasi papan ketik & modal guard | Fokus terlihat, `Ctrl+K`/`Enter`/`Ctrl+Enter`/`Esc` berjalan aman | Terverifikasi otomatis di E2E desktop `1440x900` & `1280x720` | Lulus |
 | Tampilan mobile (`390x844` & `320x568`) & cetak | Tidak ada horizontal overflow, bottom sheet aktif, target ≥ 44px, print bersih | Terverifikasi di E2E `mobile-390` + cek `320px` + `@media print` Nota & Draf PO | Lulus |
 
@@ -127,9 +135,13 @@ Pastikan seluruh tautan dapat diakses oleh dewan juri dalam mode Incognito/Priva
 
 ---
 
-## 9. Akun Demonstrasi untuk Juri
+## 9. Akun Demonstrasi untuk Juri (Zero-Friction Auto-Login Cloud Demo)
 
-LajuStok **tidak memerlukan login** — seluruh fitur, data contoh realistis, dan Panduan Uji 60 Detik langsung siap digunakan saat aplikasi dibuka di browser (termasuk mode Incognito).
+LajuStok menerapkan alur **Zero-Friction Auto-Login Cloud Demo** agar juri dapat langsung masuk ke Dashboard tanpa terhalang dinding login, sembari tetap menggunakan **sesi JWT Supabase Auth + PostgreSQL Row Level Security (RLS) sungguhan**:
+
+1. **Akses Langsung Berbasis JWT + RLS (Mode Produksi Cloud):** Saat dibuka di URL live dengan `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, dan `VITE_DEMO_PASSWORD` aktif, aplikasi otomatis menjalankan `supabase.auth.signInWithPassword` ke akun demo **Pemilik** (`pemilik.demo@lajustok.id`) dan mengunci peran langsung dari `public.profiles`. Di sidebar kiri, tersedia tombol **Ganti Akun Cloud (JWT)** (`Pemilik` | `Kasir` | `Gudang`) untuk berpindah akun Supabase sungguhan dalam 1 klik.
+2. **Login / Daftar Manual:** Tekan tombol **"Keluar / Login Manual"** atau **"Login / Daftar Akun Lain"** kapan saja untuk membuka `LoginScreen` penuh.
+3. **Fallback Otomatis Mode Sandbox Lokal:** Jika sedang offline atau variabel lingkungan Cloud belum disetel, aplikasi otomatis berjalan di **Mode Sandbox Lokal** sehingga pengujian (termasuk di jendela Incognito) selalu bebas hambatan.
 
 ---
 
@@ -150,10 +162,10 @@ Kode sumber aplikasi LajuStok dikembangkan untuk kompetisi AXIS 2026 (GALAKSI 20
 
 | Paket | Kategori | Versi | Lisensi |
 | --- | --- | --- | --- |
-| `react` | Runtime | `19.3.1` | MIT |
-| `react-dom` | Runtime | `19.3.1` | MIT |
+| `react` | Runtime | `19.1.0+` | MIT |
+| `react-dom` | Runtime | `19.1.0+` | MIT |
+| `@supabase/supabase-js` | Runtime (Auth JWT & PostgreSQL RLS) | `2.x` | MIT |
 | `lucide-react` | Runtime (Ikon) | `0.511.0` | ISC |
-| `framer-motion` | Runtime (Animasi 60fps) | `15.0.3` | MIT |
 | `tailwindcss` | Styling (Build) | `4.3.5` | MIT |
 | `@tailwindcss/vite` | Styling (Build) | `4.3.5` | MIT |
 | `vite` | Build Tool | `6.4.6` | MIT |

@@ -4,9 +4,14 @@ import {
   Activity,
   ChevronRight,
   ClipboardList,
+  Cloud,
   Database,
+  HardDrive,
+  KeyRound,
   LayoutDashboard,
   ListChecks,
+  Loader2,
+  LogOut,
   Package,
   PackagePlus,
   PanelLeftClose,
@@ -19,8 +24,10 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
 import { useInventory } from '../../state/InventoryContext.tsx';
+import { useAuth } from '../../state/AuthContext.tsx';
 import { useNav } from '../../state/NavContext.tsx';
 import { ROLE_MATRIX, useRole } from '../../state/RoleContext.tsx';
+import type { DbRole } from '../../services/supabaseClient.ts';
 import type { UserRole, ViewId } from '../../types/ui.ts';
 import { formatDateID } from '../../utils/format.ts';
 import { evaluateJudgeGuideProgress } from '../../utils/phase3Helpers.ts';
@@ -56,16 +63,25 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: 'kartu-stok', label: 'Kartu Stok', section: 'Audit', title: 'Kartu Stok & Batch', icon: ClipboardList },
 ];
 
-const ROLE_OPTIONS: readonly { id: UserRole; label: string }[] = [
-  { id: 'ADMIN', label: 'Pemilik' },
-  { id: 'KASIR', label: 'Kasir' },
-  { id: 'GUDANG', label: 'Gudang' },
+const ROLE_OPTIONS: readonly { id: UserRole; dbRole: DbRole; label: string }[] = [
+  { id: 'ADMIN', dbRole: 'pemilik', label: 'Pemilik' },
+  { id: 'KASIR', dbRole: 'kasir', label: 'Kasir' },
+  { id: 'GUDANG', dbRole: 'gudang', label: 'Gudang' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { view, navigate } = useNav();
-  const { state, session, resetDemo } = useInventory();
-  const { role, permissions, setRole } = useRole();
+  const { state, session, storageMode, isCloudSyncing, resetDemo } = useInventory();
+  const {
+    user,
+    cloudDemoSwitchEnabled,
+    isSwitchingAccount,
+    switchCloudDemoAccount,
+    signOut,
+    openLoginPreview,
+    exitLocalSandboxToLogin,
+  } = useAuth();
+  const { role, isRoleLockedByAuth, permissions, setRole } = useRole();
   const { notify } = useToast();
   const isWideDesktop = useMediaQuery('(min-width: 1280px)');
   const [confirmReset, setConfirmReset] = useState(false);
@@ -116,6 +132,22 @@ export function AppShell({ children }: { children: ReactNode }) {
       navigate(nextPerm.defaultView);
     }
     notify('info', nextPerm.switchToast);
+  }
+
+  async function handleCloudAccountSwitch(nextRole: UserRole, nextDbRole: DbRole) {
+    if (nextRole === role || isSwitchingAccount) {
+      return;
+    }
+    const res = await switchCloudDemoAccount(nextDbRole);
+    if (!res.ok) {
+      notify('error', res.message ?? 'Gagal mengganti akun Cloud Supabase.');
+      return;
+    }
+    const nextPerm = ROLE_MATRIX[nextRole];
+    if (!nextPerm.allowedViews.includes(view)) {
+      navigate(nextPerm.defaultView);
+    }
+    notify('success', `Login JWT berhasil · Akun ${nextPerm.label} aktif (RLS terverifikasi).`);
   }
 
   const mobileGridCols =
@@ -207,32 +239,108 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="mt-auto flex flex-col gap-1.5 border-t border-white/[0.08] pt-3">
           {!sidebarCollapsed ? (
-            <div className="mb-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2">
-              <p className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium text-slate-300">
-                <UserCheck aria-hidden="true" className="size-3.5 text-indigo-300" />
-                Simulasi Peran (RBAC)
-              </p>
-              <div role="group" aria-label="Pilih peran pengguna" className="grid grid-cols-3 gap-1">
-                {ROLE_OPTIONS.map((opt) => {
-                  const active = role === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleRoleChange(opt.id)}
-                      className={`rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors ${
-                        active
-                          ? 'border border-indigo-400/40 bg-indigo-500/30 text-white shadow-xs'
-                          : 'border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+            isRoleLockedByAuth && user ? (
+              <div className="mb-1 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.07] p-2.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
+                    <Cloud aria-hidden="true" className="size-3.5 text-emerald-300" />
+                    Cloud Sync · Supabase RLS
+                  </span>
+                  <Badge tone="success">{permissions.label}</Badge>
+                </div>
+                <p className="mt-1 truncate text-xs font-medium text-white" title={user.email}>
+                  {user.email}
+                </p>
+
+                {cloudDemoSwitchEnabled ? (
+                  <div className="mt-2 border-t border-white/10 pt-2">
+                    <p className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                      <span>Ganti Akun Cloud (JWT)</span>
+                      {isSwitchingAccount ? (
+                        <Loader2 aria-hidden="true" className="size-3 animate-spin text-emerald-300" />
+                      ) : null}
+                    </p>
+                    <div role="group" aria-label="Ganti akun demo Cloud Supabase" className="grid grid-cols-3 gap-1">
+                      {ROLE_OPTIONS.map((opt) => {
+                        const active = role === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={isSwitchingAccount}
+                            aria-pressed={active}
+                            onClick={() => void handleCloudAccountSwitch(opt.id, opt.dbRole)}
+                            className={`rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-60 ${
+                              active
+                                ? 'border border-emerald-400/45 bg-emerald-500/25 text-white'
+                                : 'border border-transparent bg-white/[0.04] text-slate-200 hover:bg-white/[0.1] hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="mt-2 flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={openLoginPreview}
+                    className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-400/25 bg-indigo-500/12 px-2 text-[11px] font-medium text-indigo-100 transition-colors hover:bg-indigo-500/22"
+                  >
+                    <KeyRound aria-hidden="true" className="size-3" />
+                    Login / Daftar Akun Lain
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/[0.1] hover:text-white"
+                  >
+                    <LogOut aria-hidden="true" className="size-3" />
+                    Keluar / Login Manual
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="mb-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2">
+                <div className="mb-1.5 flex items-center justify-between gap-1 px-1">
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-300">
+                    <UserCheck aria-hidden="true" className="size-3.5 text-indigo-300" />
+                    Sandbox RBAC
+                  </p>
+                  <button
+                    type="button"
+                    onClick={exitLocalSandboxToLogin}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-indigo-200 transition-colors hover:bg-indigo-500/20 hover:text-white"
+                  >
+                    <KeyRound aria-hidden="true" className="size-3" />
+                    Login Cloud
+                  </button>
+                </div>
+                <div role="group" aria-label="Pilih peran pengguna" className="grid grid-cols-3 gap-1">
+                  {ROLE_OPTIONS.map((opt) => {
+                    const active = role === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleRoleChange(opt.id)}
+                        className={`rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border border-indigo-400/40 bg-indigo-500/30 text-white shadow-xs'
+                            : 'border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )
           ) : null}
 
           <button
@@ -265,7 +373,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {!sidebarCollapsed ? (
             <p className="px-2 pt-1 text-[11px] leading-relaxed text-slate-300">
-              Mode demo lokal: tersimpan di browser, tanpa backend.
+              {storageMode === 'supabase'
+                ? 'Cloud Produksi: tersinkron ke PostgreSQL dengan proteksi RLS.'
+                : 'Mode Sandbox Lokal: tersimpan di browser, siap upgrade ke Cloud RLS.'}
             </p>
           ) : null}
         </div>
@@ -287,6 +397,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Badge tone={role === 'ADMIN' ? 'brand' : role === 'KASIR' ? 'success' : 'warning'}>
                   {permissions.displayMode}
                 </Badge>
+                {storageMode === 'supabase' ? (
+                  <Badge tone="success">
+                    <Cloud aria-hidden="true" className="mr-1 size-3.5" />
+                    {isCloudSyncing ? 'Menyinkronkan…' : 'Cloud RLS Aktif'}
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">
+                    <HardDrive aria-hidden="true" className="mr-1 size-3.5" />
+                    Mode Sandbox Lokal
+                  </Badge>
+                )}
               </div>
               <p className="text-xs text-slate-300">
                 Tanggal referensi demo: <span className="font-medium text-white">{formatDateID(state.referenceDate)}</span>
@@ -331,32 +452,81 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          {/* Switcher Peran RBAC khusus Mobile (< 768px) tersusun vertikal bersih di dalam header */}
+          {/* Bar Akun Terautentikasi / Switcher Peran khusus Mobile (< 768px) */}
           <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0F1322] px-4 py-2 md:hidden">
-            <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-200">
-              <UserCheck aria-hidden="true" className="size-4 text-indigo-300" />
-              Peran
-            </span>
-            <div role="group" aria-label="Simulasi peran pengguna" className="grid grid-cols-3 gap-1.5">
-              {ROLE_OPTIONS.map((opt) => {
-                const active = role === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleRoleChange(opt.id)}
-                    className={`min-h-11 rounded-xl px-2.5 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-indigo-500/35 text-white ring-1 ring-indigo-400/50'
-                        : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            {isRoleLockedByAuth && user ? (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                {cloudDemoSwitchEnabled ? (
+                  <div role="group" aria-label="Ganti akun demo Cloud Supabase" className="grid flex-1 grid-cols-3 gap-1">
+                    {ROLE_OPTIONS.map((opt) => {
+                      const active = role === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={isSwitchingAccount}
+                          aria-pressed={active}
+                          onClick={() => void handleCloudAccountSwitch(opt.id, opt.dbRole)}
+                          className={`min-h-11 rounded-xl px-2 text-xs font-medium transition-colors disabled:opacity-60 ${
+                            active
+                              ? 'bg-emerald-500/30 text-white ring-1 ring-emerald-400/50'
+                              : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-emerald-200">{user.email}</p>
+                    <p className="text-[11px] text-slate-300">Peran RLS: {permissions.label}</p>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  aria-label="Keluar atau Login Manual"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3 text-xs font-medium text-white"
+                >
+                  <LogOut aria-hidden="true" className="size-3.5" />
+                  Keluar
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={exitLocalSandboxToLogin}
+                  aria-label="Buka layar Login Cloud Supabase"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-indigo-400/30 bg-indigo-500/12 px-2.5 text-xs font-semibold text-indigo-100 transition-colors hover:bg-indigo-500/22"
+                >
+                  <KeyRound aria-hidden="true" className="size-3.5 text-indigo-300" />
+                  <span>Cloud</span>
+                </button>
+                <div role="group" aria-label="Simulasi peran pengguna" className="grid grid-cols-3 gap-1">
+                  {ROLE_OPTIONS.map((opt) => {
+                    const active = role === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleRoleChange(opt.id)}
+                        className={`min-h-11 rounded-xl px-2 text-xs font-medium transition-colors ${
+                          active
+                            ? 'bg-indigo-500/35 text-white ring-1 ring-indigo-400/50'
+                            : 'bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         </header>
 

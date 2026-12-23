@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { userRoleToDbRole, type DbRole } from '../services/supabaseClient.ts';
 import type { ActorRoleLabel } from '../types/inventory.ts';
 import type { UserRole, ViewId } from '../types/ui.ts';
+import { useAuth } from './AuthContext.tsx';
 
 const ROLE_STORAGE_KEY = 'lajustok_role_v1';
 
 export interface RolePermissions {
   readonly id: UserRole;
+  readonly dbRole: DbRole;
   readonly label: ActorRoleLabel;
   readonly displayMode: string;
   readonly actorName: string;
@@ -23,6 +26,7 @@ export interface RolePermissions {
 export const ROLE_MATRIX: Record<UserRole, RolePermissions> = {
   ADMIN: {
     id: 'ADMIN',
+    dbRole: 'pemilik',
     label: 'Pemilik',
     displayMode: 'Mode: Pemilik',
     actorName: 'Pemilik (Demo)',
@@ -37,6 +41,7 @@ export const ROLE_MATRIX: Record<UserRole, RolePermissions> = {
   },
   KASIR: {
     id: 'KASIR',
+    dbRole: 'kasir',
     label: 'Kasir',
     displayMode: 'Mode: Kasir',
     actorName: 'Kasir (Demo)',
@@ -51,6 +56,7 @@ export const ROLE_MATRIX: Record<UserRole, RolePermissions> = {
   },
   GUDANG: {
     id: 'GUDANG',
+    dbRole: 'gudang',
     label: 'Gudang',
     displayMode: 'Mode: Staf Gudang',
     actorName: 'Staf Gudang (Demo)',
@@ -82,6 +88,8 @@ function loadStoredRole(): UserRole {
 
 interface RoleApi {
   readonly role: UserRole;
+  readonly dbRole: DbRole;
+  readonly isRoleLockedByAuth: boolean;
   readonly permissions: RolePermissions;
   readonly setRole: (next: UserRole) => void;
   readonly canAccessView: (view: ViewId) => boolean;
@@ -98,18 +106,42 @@ export function useRole(): RoleApi {
 }
 
 export function RoleProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<UserRole>(loadStoredRole);
+  const auth = useAuth();
+  const [sandboxRole, setSandboxRole] = useState<UserRole>(loadStoredRole);
 
-  const setRole = useCallback((next: UserRole) => {
-    setRoleState(next);
-    try {
-      window.localStorage.setItem(ROLE_STORAGE_KEY, next);
-    } catch {
-      // Abaikan jika mode privat/kuota penuh
+  const isRoleLockedByAuth = auth.status === 'authenticated' && auth.user !== null;
+  const effectiveRole: UserRole =
+    isRoleLockedByAuth && auth.user ? auth.user.appRole : sandboxRole;
+  const dbRole: DbRole =
+    isRoleLockedByAuth && auth.user ? auth.user.dbRole : userRoleToDbRole(effectiveRole);
+
+  const setRole = useCallback(
+    (next: UserRole) => {
+      // Ketika autentikasi produksi aktif, peran dikunci oleh tabel `public.profiles` Supabase RLS.
+      if (isRoleLockedByAuth) {
+        return;
+      }
+      setSandboxRole(next);
+      try {
+        window.localStorage.setItem(ROLE_STORAGE_KEY, next);
+      } catch {
+        // Abaikan jika mode privat/kuota penuh
+      }
+    },
+    [isRoleLockedByAuth],
+  );
+
+  const permissions = useMemo<RolePermissions>(() => {
+    const base = ROLE_MATRIX[effectiveRole];
+    if (isRoleLockedByAuth && auth.user) {
+      return {
+        ...base,
+        displayMode: `Akun: ${base.label}`,
+        actorName: `${auth.user.fullName} (${base.label})`,
+      };
     }
-  }, []);
-
-  const permissions = ROLE_MATRIX[role];
+    return base;
+  }, [effectiveRole, isRoleLockedByAuth, auth.user]);
 
   const canAccessView = useCallback(
     (view: ViewId) => permissions.allowedViews.includes(view),
@@ -117,8 +149,15 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo<RoleApi>(
-    () => ({ role, permissions, setRole, canAccessView }),
-    [role, permissions, setRole, canAccessView],
+    () => ({
+      role: effectiveRole,
+      dbRole,
+      isRoleLockedByAuth,
+      permissions,
+      setRole,
+      canAccessView,
+    }),
+    [effectiveRole, dbRole, isRoleLockedByAuth, permissions, setRole, canAccessView],
   );
 
   return <RoleContext value={api}>{children}</RoleContext>;

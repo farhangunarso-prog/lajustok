@@ -6,13 +6,17 @@ import { Button } from './components/ui/Button.tsx';
 import { ErrorBoundary } from './components/ui/ErrorBoundary.tsx';
 import { PageSkeleton } from './components/ui/Skeleton.tsx';
 import { ToastProvider } from './components/ui/Toast.tsx';
-import { InventoryProvider } from './state/InventoryContext.tsx';
+import { AuthProvider, useAuth } from './state/AuthContext.tsx';
+import { InventoryProvider, useInventory } from './state/InventoryContext.tsx';
 import { NavContext } from './state/NavContext.tsx';
 import type { NavApi, NavParams } from './state/NavContext.tsx';
 import { RoleProvider, useRole } from './state/RoleContext.tsx';
 import { useCart } from './components/cashier/useCart.ts';
 import type { ViewId } from './types/ui.ts';
 
+const LoginScreen = lazy(() =>
+  import('./components/auth/LoginScreen.tsx').then((m) => ({ default: m.LoginScreen })),
+);
 const Catalog = lazy(() =>
   import('./components/catalog/Catalog.tsx').then((m) => ({ default: m.Catalog })),
 );
@@ -34,7 +38,9 @@ interface NavState {
 }
 
 function Workspace() {
-  const { permissions, canAccessView, setRole } = useRole();
+  const { isCloudLoading } = useInventory();
+  const { permissions, isRoleLockedByAuth, canAccessView, setRole } = useRole();
+  const { signOut } = useAuth();
   const [nav, setNav] = useState<NavState>({ view: 'dashboard', params: {}, key: 0 });
   // Keranjang diangkat ke sini agar tidak hilang saat pindah modul.
   const cart = useCart();
@@ -53,20 +59,31 @@ function Workspace() {
   return (
     <NavContext value={api}>
       <AppShell>
-        {!allowed ? (
+        {isCloudLoading ? (
+          <PageSkeleton />
+        ) : !allowed ? (
           <section className="mx-auto max-w-lg rounded-2xl border border-amber-400/35 bg-[#131726]/92 p-6 text-center shadow-xl">
             <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-500/15 text-amber-300">
               <ShieldAlert aria-hidden="true" className="size-6" />
             </div>
             <h2 className="text-base font-bold text-white">Akses Terbatas ({permissions.displayMode})</h2>
             <p className="mt-1.5 text-sm text-slate-300">
-              Halaman ini tidak tersedia untuk peran <strong>{permissions.label}</strong>. Kembali ke beranda peran Anda atau beralih ke Mode Pemilik untuk akses penuh.
+              Halaman ini tidak tersedia untuk peran <strong>{permissions.label}</strong>.{' '}
+              {isRoleLockedByAuth
+                ? 'Peran Anda dikunci oleh kebijakan Row Level Security (RLS) Supabase.'
+                : 'Kembali ke beranda peran Anda atau beralih ke Mode Pemilik untuk akses penuh.'}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button onClick={() => navigate(permissions.defaultView)}>Kembali ke Beranda</Button>
-              <Button variant="primary" onClick={() => setRole('ADMIN')}>
-                Beralih ke Mode Pemilik
-              </Button>
+              {isRoleLockedByAuth ? (
+                <Button variant="primary" onClick={() => void signOut()}>
+                  Ganti Akun Pengguna
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => setRole('ADMIN')}>
+                  Beralih ke Mode Pemilik
+                </Button>
+              )}
             </div>
           </section>
         ) : (
@@ -87,15 +104,47 @@ function Workspace() {
   );
 }
 
+function AuthGate() {
+  const { status, loginPreviewOpen } = useAuth();
+
+  if (status === 'loading') {
+    return (
+      <div className="min-h-dvh bg-[#0B0E17] p-6">
+        <PageSkeleton />
+      </div>
+    );
+  }
+
+  if (status === 'unauthenticated' || loginPreviewOpen) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-dvh bg-[#0B0E17] p-6">
+            <PageSkeleton />
+          </div>
+        }
+      >
+        <LoginScreen />
+      </Suspense>
+    );
+  }
+
+  return (
+    <InventoryProvider>
+      <Workspace />
+    </InventoryProvider>
+  );
+}
+
 export function App() {
   return (
     <ErrorBoundary>
       <ToastProvider>
-        <RoleProvider>
-          <InventoryProvider>
-            <Workspace />
-          </InventoryProvider>
-        </RoleProvider>
+        <AuthProvider>
+          <RoleProvider>
+            <AuthGate />
+          </RoleProvider>
+        </AuthProvider>
       </ToastProvider>
     </ErrorBoundary>
   );

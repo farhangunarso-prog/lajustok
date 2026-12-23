@@ -370,4 +370,51 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test('6. Layar Login Produksi Supabase (Quick-Fill Multi-User, Validasi & Dual-Mode Sandbox)', async ({
+    page,
+  }, testInfo) => {
+    const { consoleErrors, pageErrors } = await attachErrorCollectors(page);
+    const isMobile = testInfo.project.name === 'mobile-390';
+
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Buka layar Login Cloud Supabase' }).click();
+    } else {
+      await page.getByRole('button', { name: 'Login Cloud' }).click();
+    }
+
+    await expect(
+      page.getByRole('heading', { name: /Autentikasi Multi-Peran dengan Proteksi Row Level Security/i }),
+    ).toBeVisible();
+
+    // Quick-Fill Akun Demo Pemilik
+    await page.getByRole('button', { name: /pemilik\.demo@lajustok\.id/i }).click();
+    const emailInput = page.getByLabel(/Email Pengguna/i);
+    await expect(emailInput).toHaveValue('pemilik.demo@lajustok.id');
+
+    // Uji validasi kata sandi pendek (< 6 karakter)
+    await page.getByLabel(/Kata Sandi/i).fill('123');
+    await page.getByRole('button', { name: 'Masuk ke Workspace' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: /minimal 6 karakter/i })).toBeVisible();
+
+    // Uji tab Daftar Akun Baru
+    await page.getByRole('group', { name: 'Pilih mode autentikasi' }).getByRole('button', { name: 'Daftar' }).click();
+    await expect(page.getByRole('heading', { name: 'Daftar Akun Baru' })).toBeVisible();
+
+    // Pastikan responsif bebas horizontal overflow pada LoginScreen (termasuk 320px di mobile)
+    if (isMobile) {
+      await page.setViewportSize({ width: 320, height: 568 });
+    }
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    // Kembali ke Dashboard (Sandbox Lokal)
+    await page.getByRole('button', { name: /Kembali ke Dashboard/i }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard Operasional' })).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });
