@@ -32,4 +32,4 @@ Thumbs.db
 .tinycloud/
 .trae/
 skills-lock.json
-data/
+/data/

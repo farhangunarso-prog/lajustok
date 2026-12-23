@@ -46,7 +46,7 @@ describe('addProduct', () => {
     expect(product).not.toHaveProperty('stock');
     expect(next.batches).toBe(state.batches);
     expect(next.ledger).toBe(state.ledger);
-    expect(state.products.some((p) => p.id === product.id)).toBe(false);
+    expect(state.products.some((p: Product) => p.id === product.id)).toBe(false);
   });
 
   it.each([
@@ -117,7 +117,7 @@ describe('addProduct', () => {
 describe('updateProduct', () => {
   it('mengubah nama, harga, dan reorder point SKU berriwayat tanpa mengubah batch/ledger', () => {
     const state = createSeedState(REF_DATE);
-    const kopi = state.products.find((p) => p.id === 'prod-kop-001');
+    const kopi = state.products.find((p: Product) => p.id === 'prod-kop-001');
     expect(kopi).toBeDefined();
     if (!kopi) {
       return;
@@ -138,12 +138,12 @@ describe('updateProduct', () => {
     expect(result.nextState.batches).toBe(state.batches);
     expect(result.nextState.ledger).toBe(state.ledger);
     expect(result.nextState.transactions).toBe(state.transactions);
-    expect(state.products.find((p) => p.id === kopi.id)?.retailPrice).toBe(135_000);
+    expect(state.products.find((p: Product) => p.id === kopi.id)?.retailPrice).toBe(135_000);
   });
 
   it('menolak perubahan satuan dasar pada SKU yang sudah punya riwayat dengan pesan jelas', () => {
     const state = createSeedState(REF_DATE);
-    const kopi = state.products.find((p) => p.id === 'prod-kop-001');
+    const kopi = state.products.find((p: Product) => p.id === 'prod-kop-001');
     if (!kopi) {
       throw new Error('Seed produk tidak ditemukan');
     }
@@ -160,7 +160,7 @@ describe('updateProduct', () => {
 
   it('menolak penghapusan maupun perubahan faktor satuan sekunder yang sudah dipakai', () => {
     const state = createSeedState(REF_DATE);
-    const kopi = state.products.find((p) => p.id === 'prod-kop-001');
+    const kopi = state.products.find((p: Product) => p.id === 'prod-kop-001');
     if (!kopi) {
       throw new Error('Seed produk tidak ditemukan');
     }
@@ -218,7 +218,7 @@ describe('updateProduct', () => {
 
   it('menolak SKU yang bentrok dengan produk lain tetapi menerima SKU miliknya sendiri', () => {
     const state = createSeedState(REF_DATE);
-    const kopi = state.products.find((p) => p.id === 'prod-kop-001');
+    const kopi = state.products.find((p: Product) => p.id === 'prod-kop-001');
     if (!kopi) {
       throw new Error('Seed produk tidak ditemukan');
     }
@@ -232,7 +232,7 @@ describe('updateProduct', () => {
 
   it('menolak produk yang tidak ada dan data tidak valid tanpa mengubah state', () => {
     const state = createSeedState(REF_DATE);
-    const kopi = state.products.find((p) => p.id === 'prod-kop-001');
+    const kopi = state.products.find((p: Product) => p.id === 'prod-kop-001');
     if (!kopi) {
       throw new Error('Seed produk tidak ditemukan');
     }
@@ -242,6 +242,6 @@ describe('updateProduct', () => {
 
     expect(missing.ok).toBe(false);
     expect(invalid.ok).toBe(false);
-    expect(state.products.find((p) => p.id === kopi.id)?.name).toBe(kopi.name);
+    expect(state.products.find((p: Product) => p.id === kopi.id)?.name).toBe(kopi.name);
   });
 });
