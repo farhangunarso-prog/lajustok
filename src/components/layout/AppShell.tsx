@@ -1205,10 +1205,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-expanded={copilotOpen}
         aria-haspopup="dialog"
         title="Tanya BI Copilot"
-        className={`no-print fixed right-4 z-40 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-sidebar text-accent shadow-[0_12px_32px_-8px_rgb(23_20_50/0.45)] ring-2 ring-accent/25 transition-[transform,background-color,box-shadow] duration-150 hover:scale-105 hover:bg-[#2B265C] hover:shadow-[0_16px_36px_-8px_rgb(23_20_50/0.55)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:size-14.5 md:right-6 ${
+        className={`no-print fixed z-40 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-sidebar text-accent shadow-[0_12px_32px_-8px_rgb(23_20_50/0.45)] ring-2 ring-accent/25 transition-[transform,background-color,box-shadow] duration-150 hover:scale-105 hover:bg-[#2B265C] hover:shadow-[0_16px_36px_-8px_rgb(23_20_50/0.55)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:size-14.5 ${
           view === 'kasir'
-            ? 'bottom-[calc(9.25rem+env(safe-area-inset-bottom))] md:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6'
-            : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6'
+            ? 'left-4 bottom-[calc(9.25rem+env(safe-area-inset-bottom))] md:left-6 md:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:left-auto lg:right-6 lg:bottom-6'
+            : 'right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:right-6 md:bottom-6'
         }`}
       >
         {copilotOpen ? (

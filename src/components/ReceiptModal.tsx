@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ClipboardList, Copy, MessageCircle, Printer, X } from 'lucide-react';
 import { useInventory } from '../state/InventoryContext.tsx';
 import { useNav } from '../state/NavContext.tsx';
@@ -82,6 +83,28 @@ export function ReceiptModal({ transactionId, onClose }: ReceiptModalProps) {
   const open = tx !== undefined;
 
   useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const styleId = 'lajustok-receipt-page-style';
+    const existing = document.getElementById(styleId);
+    const styleEl = existing ?? document.createElement('style');
+    styleEl.id = styleId;
+    styleEl.textContent =
+      paperSize === '58mm'
+        ? `@page { size: 58mm auto; margin: 2mm; }`
+        : paperSize === '80mm'
+          ? `@page { size: 80mm auto; margin: 3mm; }`
+          : `@page { size: A4 portrait; margin: 12mm; }`;
+    if (!existing) {
+      document.head.appendChild(styleEl);
+    }
+    return () => {
+      document.getElementById(styleId)?.remove();
+    };
+  }, [open, paperSize]);
+
+  useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !open) {
       return undefined;
@@ -134,10 +157,11 @@ export function ReceiptModal({ transactionId, onClose }: ReceiptModalProps) {
     navigate('kartu-stok', { stockCardTab: 'ledger', ledgerRefQuery: tx.invoiceNumber });
   }
 
-  return (
+  const dialogContent = (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      data-paper-size={paperSize}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -200,9 +224,10 @@ export function ReceiptModal({ transactionId, onClose }: ReceiptModalProps) {
           </header>
 
           {/* Panggung kertas terang tanpa items-center agar atas & bawah struk tidak terpotong */}
-          <div className="flex-1 overflow-y-auto bg-[#EFEFF6] px-4 py-6">
+          <div className="receipt-print-stage flex-1 overflow-y-auto bg-[#EFEFF6] px-4 py-6">
             <article
-              className={`print-area mx-auto w-full bg-white text-ink shadow-[0_12px_32px_-12px_rgb(23_20_50/0.22)] transition-[max-width] duration-200 ${
+              data-paper-size={paperSize}
+              className={`print-area receipt-print-area mx-auto w-full bg-white text-ink shadow-[0_12px_32px_-12px_rgb(23_20_50/0.22)] transition-[max-width] duration-200 ${
                 PAPER_WIDTH_CLASS[paperSize]
               } ${
                 paperSize === 'A4'
@@ -350,4 +375,9 @@ export function ReceiptModal({ transactionId, onClose }: ReceiptModalProps) {
       ) : null}
     </dialog>
   );
+
+  if (typeof document === 'undefined') {
+    return dialogContent;
+  }
+  return createPortal(dialogContent, document.body);
 }

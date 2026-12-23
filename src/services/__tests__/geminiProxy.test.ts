@@ -397,6 +397,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
 
   it('Stage 2: proxy membersihkan nama field internal & mengirim instruksi tanggal/ranking eksplisit ke Gemini', async () => {
     let capturedSystemText = '';
+    let capturedTemperature: number | undefined;
     const res = await handleBiCopilotRequest(
       makeProxyRequest({
         query: 'Berapa risiko kedaluwarsa 30 hari?',
@@ -414,8 +415,10 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       async (_url, init) => {
         const parsedReq = JSON.parse(String(init?.body)) as {
           systemInstruction?: { parts?: { text?: string }[] };
+          generationConfig?: { temperature?: number };
         };
         capturedSystemText = parsedReq.systemInstruction?.parts?.[0]?.text ?? '';
+        capturedTemperature = parsedReq.generationConfig?.temperature;
         return new Response(
           JSON.stringify({
             candidates: [
@@ -442,6 +445,11 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     );
 
     expect(res.status).toBe(200);
+    expect(capturedTemperature).toBe(0);
+    expect(capturedSystemText).toContain('Ringkasan kondisi');
+    expect(capturedSystemText).toContain('Temuan utama');
+    expect(capturedSystemText).toContain('Analisis berdasarkan data');
+    expect(capturedSystemText).toContain('Rekomendasi tindakan');
     expect(capturedSystemText).toContain('Asia/Jakarta');
     expect(capturedSystemText).toContain('calendar_mtd');
     expect(capturedSystemText).toContain('previous_calendar_month');

@@ -98,7 +98,7 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     await openNav(page, 'Kasir', isMobile);
     const search = page.getByRole('combobox', { name: /Cari SKU atau nama produk/i });
     await search.fill('KOP-ARB-1K');
-    await page.getByRole('option', { name: /Kopi Arabika Gayo House Blend 1 Kg/i }).click();
+    await page.getByRole('button', { name: /Tambah Kopi Arabika Gayo House Blend 1 Kg ke keranjang/i }).click();
 
     if (isMobile) {
       await page.getByRole('button', { name: /Keranjang \(1 baris\)/i }).click();
@@ -157,7 +157,7 @@ test.describe('LajuStok E2E — Build Produksi', () => {
 
     // 3a. Blokir overselling di Kasir
     await openNav(page, 'Kasir', isMobile);
-    await page.getByRole('option', { name: /Kopi Arabika Gayo House Blend 1 Kg/i }).click();
+    await page.getByRole('button', { name: /Tambah Kopi Arabika Gayo House Blend 1 Kg ke keranjang/i }).click();
     if (isMobile) {
       await page.getByRole('button', { name: /Keranjang \(1 baris\)/i }).click();
     }
