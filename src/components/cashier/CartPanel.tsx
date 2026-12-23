@@ -136,7 +136,7 @@ function CartLineItem({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
           <p className="text-sm font-bold text-ink">
             {preview ? formatRupiah(preview.lineRevenue - preview.lineDiscount) : '—'}
           </p>
@@ -316,30 +316,34 @@ export function CartPanel({
         </div>
       ) : null}
 
-      <dl className="flex flex-col gap-1.5 border-t border-[#EFEFF6] pt-3 text-sm">
-        <div className="flex justify-between">
+      <dl className="flex flex-col gap-1.5 border-t border-[#EFEFF6] pt-3 text-sm tabular-nums">
+        <div className="flex items-baseline justify-between gap-3">
           <dt className="text-[#5B5B73]">Subtotal</dt>
-          <dd className="font-medium text-ink">{preview?.ok ? formatRupiah(preview.subtotalRevenue) : '—'}</dd>
+          <dd className="shrink-0 text-right font-medium text-ink">
+            {preview?.ok ? formatRupiah(preview.subtotalRevenue) : '—'}
+          </dd>
         </div>
-        <div className="flex justify-between">
+        <div className="flex items-baseline justify-between gap-3">
           <dt className="text-[#5B5B73]">Diskon</dt>
-          <dd className="font-medium text-ink">{preview?.ok ? `-${formatRupiah(preview.totalDiscount)}` : '—'}</dd>
+          <dd className="shrink-0 text-right font-medium text-ink">
+            {preview?.ok ? `-${formatRupiah(preview.totalDiscount)}` : '—'}
+          </dd>
         </div>
-        <div className="flex justify-between border-t border-[#EFEFF6] pt-2 text-base font-extrabold text-ink">
+        <div className="flex items-baseline justify-between gap-3 border-t border-[#EFEFF6] pt-2 text-base font-extrabold text-ink">
           <dt>Total</dt>
-          <dd>{preview?.ok ? formatRupiah(preview.totalRevenue) : '—'}</dd>
+          <dd className="shrink-0 text-right">{preview?.ok ? formatRupiah(preview.totalRevenue) : '—'}</dd>
         </div>
         {cart.paymentMethod === 'TUNAI' && preview?.ok ? (
-          <div className="flex justify-between text-xs font-bold text-mint-ink">
+          <div className="flex items-baseline justify-between gap-3 text-xs font-bold text-mint-ink">
             <dt>Kembalian</dt>
-            <dd>{formatRupiah(changeAmount)}</dd>
+            <dd className="shrink-0 text-right">{formatRupiah(changeAmount)}</dd>
           </div>
         ) : null}
         {permissions.canViewCogs ? (
           <>
-            <div className="flex justify-between text-xs text-[#5B5B73]">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-[#5B5B73]">
               <dt>Perkiraan HPP (FEFO) · laba kotor</dt>
-              <dd className={preview?.ok && preview.grossProfit < 0 ? 'font-bold text-[#B54708]' : 'font-semibold text-ink'}>
+              <dd className={`text-right ${preview?.ok && preview.grossProfit < 0 ? 'font-bold text-[#B54708]' : 'font-semibold text-ink'}`}>
                 {preview?.ok ? `${formatRupiah(preview.totalCogs)} · ${formatRupiah(preview.grossProfit)}` : '—'}
               </dd>
             </div>

@@ -132,7 +132,7 @@ export function BatchTab() {
           <span className="font-semibold text-ink">
             {productById.get(batch.productId)?.name ?? batch.productId}
           </span>
-          <span className="block text-xs font-normal text-[#5B5B73]">{batch.batchCode}</span>
+          <span className="block font-mono text-xs font-medium text-[#5B5B73]">{batch.batchCode}</span>
         </span>
       ),
     },

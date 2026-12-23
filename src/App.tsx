@@ -77,18 +77,19 @@ function Workspace() {
               </div>
             </section>
           </PageTransition>
-        ) : (
-          <PageTransition key={`${nav.view}-${nav.key}`}>
-            {nav.view === 'dashboard' ? <Dashboard /> : null}
-            {nav.view !== 'dashboard' ? (
-              <Suspense fallback={<PageSkeleton />}>
-                {nav.view === 'katalog' ? <Catalog /> : null}
-                {nav.view === 'stok-masuk' ? <StockIn /> : null}
-                {nav.view === 'kasir' ? <Cashier cart={cart} /> : null}
-                {nav.view === 'kartu-stok' ? <StockCard /> : null}
-              </Suspense>
-            ) : null}
+        ) : nav.view === 'dashboard' ? (
+          <PageTransition key={`dashboard-${nav.key}`}>
+            <Dashboard />
           </PageTransition>
+        ) : (
+          <Suspense fallback={<PageSkeleton />}>
+            <PageTransition key={`${nav.view}-${nav.key}`}>
+              {nav.view === 'katalog' ? <Catalog /> : null}
+              {nav.view === 'stok-masuk' ? <StockIn /> : null}
+              {nav.view === 'kasir' ? <Cashier cart={cart} /> : null}
+              {nav.view === 'kartu-stok' ? <StockCard /> : null}
+            </PageTransition>
+          </Suspense>
         )}
       </AppShell>
     </NavContext>

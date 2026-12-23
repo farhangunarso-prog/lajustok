@@ -82,24 +82,30 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
           </Badge>
         </header>
 
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-[#FED7AA] bg-[#FFF8F3] p-3">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="min-w-0 rounded-xl border border-[#FED7AA] bg-[#FFF8F3] p-3">
             <p className="text-xs font-medium text-[#5B5B73]">Omzet Bersih</p>
-            <p className="mt-1 text-lg font-extrabold text-ink">{formatRupiah(metrics.totalRevenue)}</p>
+            <p className="mt-1 wrap-break-word text-base font-extrabold tabular-nums text-ink sm:text-lg">
+              {formatRupiah(metrics.totalRevenue)}
+            </p>
           </div>
-          <div className="rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] p-3">
+          <div className="min-w-0 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] p-3">
             <p className="text-xs font-medium text-[#5B5B73]">Laba Kotor · Margin</p>
-            <p className="mt-1 text-lg font-extrabold text-ink">{formatRupiah(metrics.grossProfit)}</p>
+            <p className="mt-1 wrap-break-word text-base font-extrabold tabular-nums text-ink sm:text-lg">
+              {formatRupiah(metrics.grossProfit)}
+            </p>
             <p className="text-xs font-semibold text-mint-ink">{summary.grossMarginPct}% margin HPP batch</p>
           </div>
-          <div className="rounded-xl border border-[#B8E5D3] bg-[#F2FBF7] p-3">
+          <div className="min-w-0 rounded-xl border border-[#B8E5D3] bg-[#F2FBF7] p-3">
             <p className="text-xs font-medium text-[#5B5B73]">Kesehatan Stok</p>
-            <p className="mt-1 text-lg font-extrabold text-ink">{summary.stockHealthPct}%</p>
+            <p className="mt-1 text-base font-extrabold tabular-nums text-ink sm:text-lg">{summary.stockHealthPct}%</p>
             <p className="text-xs text-[#5B5B73]">{formatInteger(metrics.lowStockProductCount)} SKU di bawah ROP</p>
           </div>
-          <div className="rounded-xl border border-[#BFDBFE] bg-[#F4F8FF] p-3">
+          <div className="min-w-0 rounded-xl border border-[#BFDBFE] bg-[#F4F8FF] p-3">
             <p className="text-xs font-medium text-[#5B5B73]">Nilai Terpantau FEFO</p>
-            <p className="mt-1 text-lg font-extrabold text-ink">{formatRupiah(summary.promo.totalAtRiskValue)}</p>
+            <p className="mt-1 wrap-break-word text-base font-extrabold tabular-nums text-ink sm:text-lg">
+              {formatRupiah(summary.promo.totalAtRiskValue)}
+            </p>
             <p className="text-xs font-semibold text-[#B54708]">{formatInteger(summary.promo.suggestions.length)} batch ≤ 30 hari</p>
           </div>
         </section>
@@ -134,7 +140,7 @@ export function ExecutiveSummaryModal({ open, onClose }: ExecutiveSummaryModalPr
                         {group.items.length} SKU · lead time {group.leadTimeDays} hari
                       </p>
                     </div>
-                    <span className="font-bold tabular-nums text-ink">
+                    <span className="shrink-0 text-right font-bold tabular-nums text-ink">
                       {formatRupiah(group.totalEstimatedCost)}
                     </span>
                   </li>

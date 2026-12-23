@@ -11,6 +11,7 @@ import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { ResponsiveTable } from '../ui/ResponsiveTable.tsx';
 import type { Column } from '../ui/ResponsiveTable.tsx';
+import { PageTransition } from '../ui/MotionPrimitives.tsx';
 import { PageSkeleton } from '../ui/Skeleton.tsx';
 import { TabPanel, Tabs } from '../ui/Tabs.tsx';
 import { BatchTab } from './BatchTab.tsx';
@@ -126,7 +127,7 @@ function LedgerTab({ initialRefQuery }: { initialRefQuery?: string | undefined }
       ),
     },
     { key: 'balance', header: 'Saldo batch', align: 'right', render: (entry) => <span className="font-semibold text-ink">{entry.balanceAfterBatchBase}</span> },
-    { key: 'ref', header: 'Referensi', render: (entry) => <span className="font-medium text-sidebar">{entry.referenceCode}</span> },
+    { key: 'ref', header: 'Referensi', render: (entry) => <span className="font-mono text-xs font-medium text-sidebar">{entry.referenceCode}</span> },
     { key: 'note', header: 'Catatan', render: (entry) => <span className="text-xs text-[#5B5B73]">{entry.note}</span> },
   ];
 
@@ -271,11 +272,21 @@ export function StockCard() {
       />
       <p className="mb-1 mt-2.5 text-xs font-medium text-[#5B5B73]">{TAB_DESCRIPTIONS[tab]}</p>
       <TabPanel idPrefix={TAB_PREFIX} id={tab}>
-        {tab === 'ledger' ? <LedgerTab initialRefQuery={params.ledgerRefQuery} /> : null}
-        {tab === 'batch' ? <BatchTab /> : null}
+        {tab === 'ledger' ? (
+          <PageTransition key="ledger-tab">
+            <LedgerTab initialRefQuery={params.ledgerRefQuery} />
+          </PageTransition>
+        ) : null}
+        {tab === 'batch' ? (
+          <PageTransition key="batch-tab">
+            <BatchTab />
+          </PageTransition>
+        ) : null}
         {tab === 'opname' ? (
           <Suspense fallback={<PageSkeleton label="Memuat Stock Opname…" />}>
-            <StockOpnameTab />
+            <PageTransition key="opname-tab">
+              <StockOpnameTab />
+            </PageTransition>
           </Suspense>
         ) : null}
       </TabPanel>

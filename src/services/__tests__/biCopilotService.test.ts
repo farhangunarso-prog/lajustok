@@ -123,4 +123,62 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     expect(JSON.stringify(seed)).toBe(before);
     expect(classifyBiIntent('expired')).toBe('expiry');
   });
+
+  it('11. Stage 5.24: structured context memuat paymentMix & slowProducts serta membedakan HPP Ratio vs Gross Profit Margin', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+    const ctx = buildStructuredPromptContext(snap, 'Rasio HPP?', OWNER_OPTS);
+
+    expect(Array.isArray(ctx.paymentMix)).toBe(true);
+    expect(Array.isArray(ctx.slowProducts)).toBe(true);
+    expect(ctx.business).toHaveProperty('hppRatioPct');
+    expect(ctx.business).toHaveProperty('grossProfitMarginPct');
+
+    const biz = ctx.business as { hppRatioPct: number; grossProfitMarginPct: number };
+    expect(biz.hppRatioPct).not.toBe(biz.grossProfitMarginPct);
+    expect(Math.round((biz.hppRatioPct + biz.grossProfitMarginPct) * 10) / 10).toBe(100);
+
+    // Numeric Grounding Guard menerima rasio turunan sah (75,86%) tetapi menolak angka karangan (88,5%)
+    const resValid = await queryBiCopilot(seed, 'Berapa rasio biaya modal?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            mode: 'generative',
+            headline: `HPP Ratio ${biz.hppRatioPct.toFixed(2).replace('.', ',')}%`,
+            summary: `Gross Profit Margin ${biz.grossProfitMarginPct.toFixed(2).replace('.', ',')}%`,
+            recommendations: [],
+          }),
+          { status: 200 },
+        ),
+    });
+    expect(resValid.provider).toBe('gemini');
+
+    const resInvalid = await queryBiCopilot(seed, 'Berapa rasio biaya modal?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            mode: 'generative',
+            headline: 'HPP Ratio 88,50%',
+            summary: 'Angka tidak berasal dari data.',
+            recommendations: [],
+          }),
+          { status: 200 },
+        ),
+    });
+    expect(resInvalid.provider).toBe('local-analytics');
+    expect(resInvalid.fallbackReason).toMatch(/88,50%/);
+
+    // Aman terhadap division by zero pada state tanpa transaksi
+    const emptyState = { ...seed, transactions: [], returns: [] };
+    const emptySnap = buildBiContextSnapshot(emptyState, 30, REF_DATE);
+    const emptyCtx = buildStructuredPromptContext(emptySnap, 'Rasio?', OWNER_OPTS);
+    expect((emptyCtx.business as { hppRatioPct: number | null }).hppRatioPct).toBeNull();
+    expect(emptyCtx.paymentMix).toBeUndefined();
+  });
 });

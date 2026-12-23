@@ -121,40 +121,77 @@ function jsonResponse(
   });
 }
 
-function extractGeminiJson(payload: unknown): {
-  headline: string;
-  summary: string;
-  recommendations: string[];
-} | null {
+type GeminiExtractResult =
+  | {
+      ok: true;
+      data: {
+        headline: string;
+        summary: string;
+        recommendations: string[];
+      };
+    }
+  | {
+      ok: false;
+      reason: 'MODEL_OUTPUT_TRUNCATED' | 'EMPTY_MODEL_RESPONSE' | 'INVALID_MODEL_RESPONSE';
+    };
+
+function extractGeminiJson(payload: unknown): GeminiExtractResult {
   if (typeof payload !== 'object' || payload === null) {
-    return null;
+    return { ok: false, reason: 'EMPTY_MODEL_RESPONSE' };
   }
   const candidates = (payload as { candidates?: unknown }).candidates;
   if (!Array.isArray(candidates) || candidates.length === 0) {
-    return null;
+    return { ok: false, reason: 'EMPTY_MODEL_RESPONSE' };
   }
-  const first = candidates[0] as { content?: { parts?: unknown[] } } | undefined;
+  const first = candidates[0] as
+    | { finishReason?: unknown; content?: { parts?: unknown[] } }
+    | undefined;
+  const finishReason = typeof first?.finishReason === 'string' ? first.finishReason : '';
   const parts = first?.content?.parts;
   if (!Array.isArray(parts) || parts.length === 0) {
-    return null;
+    return {
+      ok: false,
+      reason: finishReason === 'MAX_TOKENS' ? 'MODEL_OUTPUT_TRUNCATED' : 'EMPTY_MODEL_RESPONSE',
+    };
   }
-  const rawText = (parts[0] as { text?: unknown } | undefined)?.text;
-  if (typeof rawText !== 'string' || rawText.trim().length === 0) {
-    return null;
+  const rawText = parts
+    .filter((p): p is { text: string; thought?: boolean } => {
+      if (typeof p !== 'object' || p === null) return false;
+      const part = p as { text?: unknown; thought?: unknown };
+      return part.thought !== true && typeof part.text === 'string';
+    })
+    .map((p) => p.text)
+    .join('\n')
+    .trim();
+
+  if (rawText.length === 0) {
+    return {
+      ok: false,
+      reason: finishReason === 'MAX_TOKENS' ? 'MODEL_OUTPUT_TRUNCATED' : 'EMPTY_MODEL_RESPONSE',
+    };
   }
-  const cleaned = rawText
-    .trim()
+  if (finishReason === 'MAX_TOKENS') {
+    return { ok: false, reason: 'MODEL_OUTPUT_TRUNCATED' };
+  }
+  const unfenced = rawText
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
-    .replace(/\s*```$/, '');
+    .replace(/\s*```$/, '')
+    .trim();
+
+  const jsonStart = unfenced.indexOf('{');
+  const jsonEnd = unfenced.lastIndexOf('}');
+  const cleaned =
+    jsonStart !== -1 && jsonEnd > jsonStart ? unfenced.slice(jsonStart, jsonEnd + 1) : unfenced;
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    return null;
+    return { ok: false, reason: 'INVALID_MODEL_RESPONSE' };
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return null;
+    return { ok: false, reason: 'INVALID_MODEL_RESPONSE' };
   }
   const rec = parsed as Record<string, unknown>;
   if (
@@ -163,7 +200,7 @@ function extractGeminiJson(payload: unknown): {
     typeof rec.summary !== 'string' ||
     rec.summary.trim().length === 0
   ) {
-    return null;
+    return { ok: false, reason: 'INVALID_MODEL_RESPONSE' };
   }
   const recommendations = Array.isArray(rec.recommendations)
     ? rec.recommendations
@@ -172,9 +209,12 @@ function extractGeminiJson(payload: unknown): {
     : [];
 
   return {
-    headline: rec.headline.trim().slice(0, 220),
-    summary: rec.summary.trim().slice(0, 1200),
-    recommendations: recommendations.map((r) => r.trim().slice(0, 300)),
+    ok: true,
+    data: {
+      headline: rec.headline.trim().slice(0, 220),
+      summary: rec.summary.trim().slice(0, 1200),
+      recommendations: recommendations.map((r) => r.trim().slice(0, 300)),
+    },
   };
 }
 
@@ -309,7 +349,7 @@ export async function handleBiCopilotRequest(
         ],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 700,
+          maxOutputTokens: 1200,
           responseMimeType: 'application/json',
         },
       }),
@@ -328,10 +368,11 @@ export async function handleBiCopilotRequest(
     }
 
     const geminiJson: unknown = await geminiRes.json();
-    const parsed = extractGeminiJson(geminiJson);
-    if (!parsed) {
-      return jsonResponse(502, { error: 'INVALID_MODEL_RESPONSE' }, corsHeaders);
+    const extracted = extractGeminiJson(geminiJson);
+    if (!extracted.ok) {
+      return jsonResponse(502, { error: extracted.reason }, corsHeaders);
     }
+    const parsed = extracted.data;
 
     return jsonResponse(
       200,

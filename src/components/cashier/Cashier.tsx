@@ -32,6 +32,7 @@ import { Button } from '../ui/Button.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { Kbd } from '../ui/Kbd.tsx';
+import { PageTransition } from '../ui/MotionPrimitives.tsx';
 import { TabPanel, Tabs } from '../ui/Tabs.tsx';
 import { useToast } from '../ui/Toast.tsx';
 import { CartPanel } from './CartPanel.tsx';
@@ -393,7 +394,8 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
         </TabPanel>
       ) : (
         <TabPanel idPrefix={TAB_PREFIX} id="jual">
-          {/* Penanda alur 1 baris + chip shortcut keyboard (ringkas di mobile agar katalog langsung terlihat) */}
+          <PageTransition key="kasir-jual">
+            {/* Penanda alur 1 baris + chip shortcut keyboard (ringkas di mobile agar katalog langsung terlihat) */}
           <div className="enterprise-card mb-3 hidden flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs text-[#5B5B73] sm:mb-4 sm:flex">
             <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <li className="font-semibold text-ink">1. Pilih Barang</li>
@@ -539,31 +541,39 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
                             <Icon className="size-5" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="text-sm/snug font-bold text-ink">{product.name}</p>
+                            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                              <p className="min-w-0 flex-1 text-sm/snug font-bold text-ink wrap-break-word">
+                                {product.name}
+                              </p>
                               {stock === 0 ? (
                                 <Badge tone="danger">Habis</Badge>
                               ) : metric?.isBelowReorderPoint ? (
                                 <Badge tone="warning">Menipis</Badge>
                               ) : null}
                             </div>
-                            <p className="mt-0.5 text-xs text-[#5B5B73]">
-                              {product.sku} · stok <strong className="text-ink">{formatDualUnit(stock, product)}</strong>
+                            <p className="mt-0.5 text-xs leading-snug text-[#5B5B73]">
+                              <span className="font-mono font-medium">{product.sku}</span> · stok <strong className="tabular-nums text-ink">{formatDualUnit(stock, product)}</strong>
                             </p>
-                            <p className="mt-1 text-xs font-medium text-ink">
-                              Eceran {formatRupiah(product.retailPrice)} ·{' '}
-                              <span className="text-[#5B5B73]">Grosir {formatRupiah(product.wholesalePrice)} / {product.baseUnit}</span>
-                            </p>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              {nearestExp !== undefined && nearestExp <= 30 ? (
-                                <Badge tone={nearestExp <= 10 ? 'danger' : 'warning'}>
-                                  Exp terdekat: {nearestExp} hr
-                                </Badge>
-                              ) : null}
-                              {showcase ? (
-                                <Badge tone="brand">Demo split-batch FEFO: coba 1 Dus (12 Pcs)</Badge>
-                              ) : null}
+                            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-xs tabular-nums">
+                              <span className="font-semibold text-ink">
+                                Eceran {formatRupiah(product.retailPrice)}
+                              </span>
+                              <span className="text-[#5B5B73]">
+                                Grosir {formatRupiah(product.wholesalePrice)} / {product.baseUnit}
+                              </span>
                             </div>
+                            {nearestExp !== undefined && nearestExp <= 30 || showcase ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {nearestExp !== undefined && nearestExp <= 30 ? (
+                                  <Badge tone={nearestExp <= 10 ? 'danger' : 'warning'}>
+                                    Exp: {nearestExp} hr
+                                  </Badge>
+                                ) : null}
+                                {showcase ? (
+                                  <Badge tone="brand">Demo FEFO · 1 Dus</Badge>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </li>
@@ -606,6 +616,7 @@ export function Cashier({ cart: cartApi }: { cart: CartApi }) {
           >
             {cartPanel}
           </BottomSheet>
+          </PageTransition>
         </TabPanel>
       )}
 
