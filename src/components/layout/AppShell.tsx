@@ -33,6 +33,7 @@ import type { NavParams } from '../../state/NavContext.tsx';
 import { ROLE_MATRIX, useRole } from '../../state/RoleContext.tsx';
 import type { UserRole, ViewId } from '../../types/ui.ts';
 import { formatInteger, formatRupiah } from '../../utils/format.ts';
+import { GlobalClock } from './GlobalClock.tsx';
 import { evaluateJudgeGuideProgress, getFefoPromoSuggestions } from '../../utils/phase3Helpers.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -780,9 +781,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             ) : null}
 
-            {/* Baris 2 Mobile / Kanan Desktop: Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
+            {/* Baris 2 Mobile / Kanan Desktop: Clock, Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
             <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto sm:justify-end sm:gap-2">
               <div className="flex items-center gap-1 sm:gap-2">
+                <GlobalClock />
                 {view !== 'kasir' ? (
                   <button
                     type="button"
