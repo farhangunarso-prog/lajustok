@@ -728,8 +728,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Menu aria-hidden="true" className="size-5" />
                 </button>
 
-                <div className="min-w-0 flex-1">
-                  <p className="hidden text-[11px] font-semibold text-[#5B5B73] sm:block">
+                <div className="min-w-0 flex-1 sm:min-w-44">
+                  <p className="hidden truncate text-[11px] font-semibold text-[#5B5B73] sm:block">
                     LAJUSTOK <span aria-hidden="true" className="mx-1 text-[#A4A1BC]">/</span> {current?.section}
                   </p>
                   <h1 className="truncate text-base font-bold tracking-tight text-ink lg:text-lg">
@@ -764,13 +764,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            {/* Tengah: Quick Search Trigger (Desktop >= xl, tidak mengganggu Kasir) */}
+            {/* Tengah: Quick Search Trigger (Wide Desktop >= 2xl, agar heading tidak terjepit di 1280px/1440px) */}
             {view !== 'kasir' ? (
               <button
                 type="button"
                 onClick={() => setQuickSearchOpen(true)}
                 aria-label="Cari produk, SKU, atau menu (Ctrl+K)"
-                className="hidden h-10 w-72 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 text-left text-xs text-[#5B5B73] shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-[border-color,box-shadow] duration-150 hover:border-[#CBC8DD] xl:flex"
+                className="hidden h-10 w-64 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 text-left text-xs text-[#5B5B73] shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-[border-color,box-shadow] duration-150 hover:border-[#CBC8DD] 2xl:flex"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
@@ -789,7 +789,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onClick={() => setQuickSearchOpen(true)}
                     aria-label="Pencarian cepat"
                     title="Pencarian cepat (Ctrl+K)"
-                    className="inline-flex h-11 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-white text-ink shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:bg-surface-subtle sm:size-10 xl:hidden"
+                    className="inline-flex h-11 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-white text-ink shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:bg-surface-subtle sm:size-10 2xl:hidden"
                   >
                     <Search aria-hidden="true" className="size-4.5" />
                   </button>
