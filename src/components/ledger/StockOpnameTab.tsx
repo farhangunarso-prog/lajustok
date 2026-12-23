@@ -4,9 +4,10 @@ import { useInventory } from '../../state/InventoryContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
 import type { Batch } from '../../types/inventory.ts';
 import { formatDateID, formatInteger, formatRupiah } from '../../utils/format.ts';
-import { isBatchSellable, reconcileOpname } from '../../utils/inventoryEngine.ts';
+import { isBatchSellable, reconcileOpnameBatch } from '../../utils/inventoryEngine.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
+import { Card } from '../ui/Card.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { IntegerField, TextField } from '../ui/Fields.tsx';
@@ -118,79 +119,79 @@ export function StockOpnameTab() {
       return;
     }
     const timestamp = new Date().toISOString();
-    let applied = 0;
-
-    for (const item of pendingItems) {
-      const res = run((current) =>
-        reconcileOpname(current, {
+    const res = run((current) =>
+      reconcileOpnameBatch(current, {
+        items: pendingItems.map((item) => ({
           batchId: item.batch.id,
           physicalBaseQty: item.physicalQty,
           reason: item.reason,
-          timestamp,
-          actorRole: permissions.label,
-          actorName: permissions.actorName,
-        }),
-      );
-      if (!res.ok) {
-        notify('error', res.errors[0]?.message ?? `Gagal menyimpan opname ${item.batch.batchCode}.`);
-        setPendingItems(null);
-        return;
-      }
-      applied += 1;
+        })),
+        timestamp,
+        actorRole: permissions.label,
+        actorName: permissions.actorName,
+      }),
+    );
+    if (!res.ok) {
+      notify('error', res.errors[0]?.message ?? 'Gagal menyimpan rekonsiliasi stock opname.');
+      setPendingItems(null);
+      return;
     }
 
     setPendingItems(null);
     setDrafts({});
     setRowErrors({});
-    notify('success', `Stock opname tersimpan untuk ${formatInteger(applied)} batch dan dicatat di kartu stok.`);
+    notify('success', `Stock opname tersimpan untuk ${formatInteger(res.record.length)} batch dan dicatat di kartu stok.`);
   }
 
   const totalImpact = (pendingItems ?? []).reduce((sum, item) => sum + item.valueImpact, 0);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:max-w-2xl">
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-100">
-            Filter kategori
-            <select
-              className="field-input"
-              value={categoryFilter}
-              onChange={(event) => setCategoryFilter(event.target.value)}
-            >
-              <option value="">Semua kategori</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-slate-100">
-            Filter produk
-            <select
-              className="field-input"
-              value={productFilter}
-              onChange={(event) => setProductFilter(event.target.value)}
-            >
-              <option value="">Semua produk</option>
-              {state.products.map((product) => (
-                <option key={product.id} value={product.id}>
-                  {product.sku} — {product.name}
-                </option>
-              ))}
-            </select>
-          </label>
+      <Card>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:max-w-2xl">
+            <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+              Filter kategori
+              <select
+                className="field-input"
+                value={categoryFilter}
+                onChange={(event) => setCategoryFilter(event.target.value)}
+              >
+                <option value="">Semua kategori</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+              Filter produk
+              <select
+                className="field-input"
+                value={productFilter}
+                onChange={(event) => setProductFilter(event.target.value)}
+              >
+                <option value="">Semua produk</option>
+                {state.products.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.sku} — {product.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <Button variant="primary" onClick={handlePrepareSubmit}>
+            <ClipboardCheck aria-hidden="true" className="size-4" />
+            Simpan rekonsiliasi opname
+          </Button>
         </div>
-        <Button variant="primary" onClick={handlePrepareSubmit}>
-          <ClipboardCheck aria-hidden="true" className="size-4" />
-          Simpan rekonsiliasi opname
-        </Button>
-      </div>
 
-      <p className="text-sm text-slate-400">
-        Masukkan hitungan fisik per batch aktif dalam satuan dasar. Setiap selisih wajib disertai alasan dan dicatat sebagai entri <code>OPNAME_KOREKSI</code> di kartu stok.
-      </p>
+        <p className="mt-3 border-t border-[#EFEFF6] pt-2.5 text-xs text-[#5B5B73]">
+          Masukkan hitungan fisik per batch aktif dalam satuan dasar. Setiap selisih wajib disertai alasan dan dicatat
+          sebagai entri <code className="rounded bg-surface-subtle px-1 py-0.5 font-semibold text-sidebar">OPNAME_KOREKSI</code> di kartu stok.
+        </p>
+      </Card>
 
       {activeBatches.length === 0 ? (
         <EmptyState
@@ -220,13 +221,13 @@ export function StockOpnameTab() {
             return (
               <li
                 key={batch.id}
-                className="grid gap-3 rounded-xl border border-white/[0.08] bg-[#131726]/92 p-4 lg:grid-cols-[minmax(0,1fr)_9rem_8rem_minmax(0,16rem)] lg:items-start"
+                className="enterprise-card grid gap-3 rounded-2xl p-4 lg:grid-cols-[minmax(0,1fr)_9rem_8.5rem_minmax(0,16rem)] lg:items-start"
               >
                 <div>
-                  <p className="text-sm font-semibold text-slate-100">{product?.name ?? batch.productId}</p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-sm font-bold text-ink">{product?.name ?? batch.productId}</p>
+                  <p className="text-xs text-[#5B5B73]">
                     {batch.batchCode} · exp {formatDateID(batch.expiryDate)} · Buku:{' '}
-                    <strong className="text-slate-100">
+                    <strong className="text-ink">
                       {formatInteger(batch.remainingBaseQty)} {product?.baseUnit ?? ''}
                     </strong>{' '}
                     · HPP {formatRupiah(batch.unitCost)}
@@ -241,7 +242,7 @@ export function StockOpnameTab() {
                 />
 
                 <div className="flex flex-col gap-1 lg:pt-6">
-                  <span className="text-xs text-slate-400 lg:sr-only">Selisih</span>
+                  <span className="text-xs text-[#5B5B73] lg:sr-only">Selisih</span>
                   {diff === null ? (
                     <Badge tone="danger">Invalid</Badge>
                   ) : diff === 0 ? (
@@ -274,11 +275,13 @@ export function StockOpnameTab() {
           pendingItems ? (
             <div className="flex flex-col gap-2">
               <p>
-                Sebanyak <strong>{formatInteger(pendingItems.length)} batch</strong> akan direkonsiliasi dan dicatat sebagai entri permanen <code>OPNAME_KOREKSI</code> di kartu stok.
+                Sebanyak <strong className="text-ink">{formatInteger(pendingItems.length)} batch</strong> akan
+                direkonsiliasi dan dicatat sebagai entri permanen{' '}
+                <code className="rounded bg-surface-subtle px-1 py-0.5 text-sidebar">OPNAME_KOREKSI</code> di kartu stok.
               </p>
               <p>
                 Total dampak nilai persediaan:{' '}
-                <strong className={totalImpact < 0 ? 'text-rose-300' : 'text-emerald-300'}>
+                <strong className={totalImpact < 0 ? 'text-danger-ink' : 'text-mint-ink'}>
                   {totalImpact > 0 ? `+${formatRupiah(totalImpact)}` : formatRupiah(totalImpact)}
                 </strong>
               </p>

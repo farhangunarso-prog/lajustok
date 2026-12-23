@@ -1,0 +1,242 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  handleBiCopilotRequest,
+  resetProxyRateLimitForTest,
+} from '../../../functions/api/bi-copilot.ts';
+import { createSeedState } from '../../data/seedData.ts';
+import { formatRupiah } from '../../utils/format.ts';
+import { computePeriodKpiSummary } from '../../utils/presentation.ts';
+import { queryBiCopilot } from '../biCopilotService.ts';
+
+const REF_DATE = '2026-12-23';
+const OWNER_OPTS = { canViewFinancials: true, canViewCogs: true };
+
+function makeProxyRequest(body: unknown, overrides?: { method?: string; origin?: string; ip?: string }) {
+  return new Request('https://lajustok.pages.dev/api/bi-copilot', {
+    method: overrides?.method ?? 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(overrides?.origin ? { Origin: overrides.origin } : {}),
+      'CF-Connecting-IP': overrides?.ip ?? '203.0.113.10',
+    },
+    body: overrides?.method === 'GET' ? null : JSON.stringify(body),
+  });
+}
+
+describe('Stage 5 — Cloudflare Pages Gemini Proxy (functions/api/bi-copilot.ts)', () => {
+  beforeEach(() => {
+    resetProxyRateLimitForTest();
+  });
+
+  it('mengembalikan 200 dengan respons terstruktur ketika Gemini berhasil & tidak membocorkan API key', async () => {
+    const fakeSecret = 'TEST_ONLY_NON_REAL_SECRET_KEY';
+    let capturedKey: string | null = null;
+    let capturedUrl = '';
+
+    const req = makeProxyRequest({
+      query: 'Bagaimana performa penjualan?',
+      context: { periodDays: 30, business: { revenue: 10_062_500 } },
+    });
+
+    const res = await handleBiCopilotRequest(
+      req,
+      {
+        GEMINI_API_KEY: fakeSecret,
+        GEMINI_MODEL: 'gemini-test-model',
+        AI_ALLOWED_ORIGIN: 'https://lajustok.pages.dev',
+      },
+      async (input, init) => {
+        capturedUrl = String(input);
+        capturedKey = new Headers(init?.headers).get('x-goog-api-key');
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        headline: 'Omzet 30 hari mencapai Rp10.062.500',
+                        summary: 'Berdasarkan data terverifikasi periode 30 hari.',
+                        recommendations: ['Pertahankan stok SKU terlaris'],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    );
+
+    expect(res.status).toBe(200);
+    // API key WAJIB di header x-goog-api-key, BUKAN di query URL
+    expect(capturedUrl).not.toContain(fakeSecret);
+    expect(capturedKey).toBe(fakeSecret);
+    const bodyText = await res.text();
+    expect(bodyText).not.toContain(fakeSecret);
+    const json = JSON.parse(bodyText) as Record<string, unknown>;
+    expect(json.provider).toBe('gemini');
+    expect(json.mode).toBe('generative');
+    expect(json.model).toBe('gemini-test-model');
+  });
+
+  it('menolak konfigurasi hilang (503), method salah (405), origin salah (403), & context kosong (400)', async () => {
+    const missingEnv = await handleBiCopilotRequest(
+      makeProxyRequest({ query: 'Omzet?', context: { periodDays: 30 } }),
+      {},
+    );
+    expect(missingEnv.status).toBe(503);
+
+    const wrongMethod = await handleBiCopilotRequest(
+      makeProxyRequest({}, { method: 'GET' }),
+      { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' },
+    );
+    expect(wrongMethod.status).toBe(405);
+
+    const badOrigin = await handleBiCopilotRequest(
+      makeProxyRequest(
+        { query: 'Omzet?', context: { periodDays: 30 } },
+        { origin: 'https://evil.example' },
+      ),
+      { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm', AI_ALLOWED_ORIGIN: 'https://lajustok.pages.dev' },
+    );
+    expect(badOrigin.status).toBe(403);
+
+    const emptyContext = await handleBiCopilotRequest(
+      makeProxyRequest({ query: 'Omzet?', context: null }),
+      { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' },
+    );
+    expect(emptyContext.status).toBe(400);
+  });
+
+  it('menangani HTTP 429, HTTP 500, timeout, dan invalid JSON dari Gemini tanpa crash', async () => {
+    const env = { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-test-model' };
+    const reqBody = { query: 'Omzet?', context: { periodDays: 30 } };
+
+    const r429 = await handleBiCopilotRequest(
+      makeProxyRequest(reqBody),
+      env,
+      async () => new Response('quota', { status: 429 }),
+    );
+    expect(r429.status).toBe(429);
+
+    const r500 = await handleBiCopilotRequest(
+      makeProxyRequest(reqBody),
+      env,
+      async () => new Response('boom', { status: 500 }),
+    );
+    expect(r500.status).toBe(502);
+
+    const rTimeout = await handleBiCopilotRequest(makeProxyRequest(reqBody), env, async () => {
+      const e = new Error('aborted');
+      e.name = 'AbortError';
+      throw e;
+    });
+    expect(rTimeout.status).toBe(504);
+
+    const rBadJson = await handleBiCopilotRequest(
+      makeProxyRequest(reqBody),
+      env,
+      async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{not-valid-json' }] } }],
+          }),
+          { status: 200 },
+        ),
+    );
+    expect(rBadJson.status).toBe(502);
+  });
+});
+
+describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService.ts)', () => {
+  it('menerima jawaban Gemini yang angkanya cocok dengan context & memberi label Gemini', async () => {
+    const seed = createSeedState(REF_DATE);
+    const kpi = computePeriodKpiSummary(seed, 30, REF_DATE);
+    const res = await queryBiCopilot(seed, 'Bagaimana performa penjualan?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            mode: 'generative',
+            model: 'gemini-test-model',
+            headline: `Omzet 30 hari adalah ${formatRupiah(kpi.totalRevenue)}`,
+            summary: `Laba kotor bersih ${formatRupiah(kpi.grossProfit)} selama 30 hari.`,
+            recommendations: ['Pantau batch yang mendekati kedaluwarsa'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+
+    expect(res.provider).toBe('gemini');
+    expect(res.mode).toBe('generative');
+    expect(res.engineLabel).toContain('Gemini Generative AI');
+    expect(res.fallbackReason).toBeUndefined();
+  });
+
+  it('menolak jawaban Gemini dengan angka fiktif (unverified) & fallback ke Local Analytics', async () => {
+    const seed = createSeedState(REF_DATE);
+    const res = await queryBiCopilot(seed, 'Bagaimana performa penjualan?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            mode: 'generative',
+            headline: 'Omzet melonjak menjadi Rp999.999.000',
+            summary: 'Margin meningkat drastis menjadi 88,5%.',
+            recommendations: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+
+    expect(res.provider).toBe('local-analytics');
+    expect(res.mode).toBe('rule-based');
+    expect(res.fallbackReason).toMatch(/tidak terverifikasi/i);
+  });
+
+  it('fallback bersih pada HTTP 429, invalid schema, invalid JSON, & network error', async () => {
+    const seed = createSeedState(REF_DATE);
+
+    const f429 = await queryBiCopilot(seed, 'Omzet?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => new Response('rate limit', { status: 429 }),
+    });
+    expect(f429.provider).toBe('local-analytics');
+    expect(f429.fallbackReason).toMatch(/429/);
+
+    const fBadSchema = await queryBiCopilot(seed, 'Omzet?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => new Response(JSON.stringify({ wrong: true }), { status: 200 }),
+    });
+    expect(fBadSchema.provider).toBe('local-analytics');
+    expect(fBadSchema.fallbackReason).toMatch(/Skema respons/i);
+
+    const fBadJson = await queryBiCopilot(seed, 'Omzet?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => new Response('not json at all', { status: 200 }),
+    });
+    expect(fBadJson.provider).toBe('local-analytics');
+    expect(fBadJson.fallbackReason).toMatch(/JSON/i);
+
+    const fNet = await queryBiCopilot(seed, 'Omzet?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: '/api/bi-copilot',
+      fetchImpl: async () => {
+        throw new TypeError('NetworkError');
+      },
+    });
+    expect(fNet.provider).toBe('local-analytics');
+    expect(fNet.fallbackReason).toMatch(/NetworkError/);
+  });
+});

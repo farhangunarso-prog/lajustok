@@ -10,9 +10,10 @@ import type {
 import { isValidIsoDate } from '../format.ts';
 import {
   convertToBaseQty,
+  createUniqueDocCode,
+  createUniqueId,
   isPositiveInteger,
   makeTimestamp,
-  padSeq,
   resolveActor,
 } from './shared.ts';
 
@@ -96,14 +97,10 @@ export function receivePO(
     return { ok: false, errors };
   }
 
-  const poSeq = state.purchaseOrders.length + 1;
-  const batchSeq = state.batches.length + 1;
-  const ledgerSeq = state.ledger.length + 1;
-
   const timestamp = makeTimestamp(businessDate, input.timestamp);
-  const poId = `po-${padSeq(poSeq)}`;
-  const poNumber = `PO-${businessDate.replaceAll('-', '')}-${padSeq(poSeq, 3)}`;
-  const batchId = `batch-${padSeq(batchSeq)}`;
+  const poId = createUniqueId('po');
+  const poNumber = createUniqueDocCode('PO', businessDate);
+  const batchId = createUniqueId('batch');
   const totalCost = baseQty * input.unitCostBase;
 
   const trimmedNotes = input.notes?.trim();
@@ -150,7 +147,7 @@ export function receivePO(
   const actor = resolveActor(input.actorRole, input.actorName, 'Gudang');
 
   const newLedgerEntry: LedgerEntry = {
-    id: `ldg-${padSeq(ledgerSeq, 5)}`,
+    id: createUniqueId('ldg'),
     timestamp,
     businessDate,
     type: 'PO_MASUK',

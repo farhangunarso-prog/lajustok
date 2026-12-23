@@ -211,13 +211,31 @@ function asActorRole(val: unknown): ActorRoleLabel | undefined {
   return undefined;
 }
 
+export interface SupabaseRepositoryDeps {
+  readonly getClient?: () => Promise<
+    Awaited<ReturnType<typeof getSupabaseClient>>
+  >;
+  readonly storage?: Pick<Storage, 'getItem' | 'setItem'>;
+}
+
 export class SupabaseRepository implements InventoryRepository {
   readonly mode: StorageMode = 'supabase';
+  private readonly getClientFn: () => Promise<
+    Awaited<ReturnType<typeof getSupabaseClient>>
+  >;
+  private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
+
+  constructor(deps?: SupabaseRepositoryDeps) {
+    this.getClientFn = deps?.getClient ?? getSupabaseClient;
+    this.storage =
+      deps?.storage ??
+      (typeof window !== 'undefined' ? window.localStorage : undefined);
+  }
 
   async loadState(referenceDate: string = toLocalIsoDate()): Promise<LoadStateResult> {
-    const client = await getSupabaseClient();
+    const client = await this.getClientFn();
     if (!client) {
-      return loadInventoryState(referenceDate);
+      return loadInventoryState(referenceDate, this.storage);
     }
 
     const [
@@ -248,7 +266,7 @@ export class SupabaseRepository implements InventoryRepository {
     // akan menerima array kosong karena RLS SELECT — itu perilaku keamanan yang benar.
     const fatalError = supRes.error ?? prodRes.error ?? batRes.error;
     if (fatalError) {
-      const fallback = loadInventoryState(referenceDate);
+      const fallback = loadInventoryState(referenceDate, this.storage);
       return {
         state: fallback.state,
         recoveredFromCorruption: false,
@@ -285,10 +303,19 @@ export class SupabaseRepository implements InventoryRepository {
       isActive: Boolean(row.is_active ?? true),
     }));
 
-    // Jika database Supabase baru pertama kali dibuat dan masih kosong, bootstrap seed awal.
+    // Jika database Supabase baru pertama kali dibuat dan masih kosong, bootstrap atomik seluruh entitas via RPC.
     if (suppliers.length === 0 && products.length === 0) {
       const seeded = createSeedState(referenceDate);
-      await this.bootstrapEmptyCloudDatabase(seeded);
+      const bootRes = await this.bootstrapEmptyCloudDatabase(seeded);
+      if (!bootRes.ok) {
+        const fallback = loadInventoryState(referenceDate, this.storage);
+        return {
+          state: fallback.state,
+          recoveredFromCorruption: false,
+          warning: bootRes.error ?? 'Gagal melakukan bootstrap awal database Supabase.',
+        };
+      }
+      saveInventoryState(seeded, this.storage);
       return { state: seeded, recoveredFromCorruption: false };
     }
 
@@ -467,74 +494,48 @@ export class SupabaseRepository implements InventoryRepository {
       ledger,
     };
 
-    saveInventoryState(state);
+    saveInventoryState(state, this.storage);
     return { state, recoveredFromCorruption: false };
   }
 
-  private async bootstrapEmptyCloudDatabase(seed: InventoryState): Promise<void> {
-    const client = await getSupabaseClient();
+  private async bootstrapEmptyCloudDatabase(
+    seed: InventoryState,
+  ): Promise<RepositorySyncResult> {
+    const client = await this.getClientFn();
     if (!client) {
-      return;
+      return { ok: false, error: 'Klien Supabase tidak tersedia.' };
     }
-    await client.from('suppliers').upsert(
-      seed.suppliers.map((s) => ({
-        id: s.id,
-        code: s.code,
-        name: s.name,
-        contact_name: s.contactName,
-        phone: s.phone,
-        address: s.address,
-        lead_time_days: s.leadTimeDays,
-      })),
-    );
-    await client.from('products').upsert(
-      seed.products.map((p) => ({
-        id: p.id,
-        sku: p.sku,
-        name: p.name,
-        category: p.category,
-        base_unit: p.baseUnit,
-        secondary_units: p.secondaryUnits,
-        primary_purchase_unit: p.primaryPurchaseUnit,
-        retail_price: p.retailPrice,
-        wholesale_price: p.wholesalePrice,
-        reorder_point: p.reorderPoint,
-        target_stock: p.targetStock,
-        supplier_id: p.supplierId,
-        is_active: p.isActive,
-      })),
-    );
-    const supplierByProdId = new Map(seed.products.map((p) => [p.id, p.supplierId]));
-    const defaultSupId = seed.suppliers[0]?.id ?? 'sup-kopi';
-    await client.from('batches').upsert(
-      seed.batches.map((b) => ({
-        id: b.id,
-        product_id: b.productId,
-        supplier_id: supplierByProdId.get(b.productId) ?? defaultSupId,
-        po_id: b.poId ?? null,
-        batch_code: b.batchCode,
-        expiry_date: b.expiryDate,
-        received_at: b.receivedAt,
-        unit_cost: b.unitCost,
-        initial_base_qty: b.initialBaseQty,
-        remaining_base_qty: b.remainingBaseQty,
-        status: b.status,
-        notes: b.notes ?? null,
-      })),
-    );
+    try {
+      const { error } = await client.rpc('bootstrap_empty_demo_rpc', {
+        p_payload: seed,
+      });
+      if (error) {
+        return { ok: false, error: `Bootstrap Cloud ditolak: ${error.message}` };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Bootstrap Cloud gagal: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
   }
 
   async saveState(
-    state: InventoryState,
+    _state: InventoryState,
     dbRole: DbRole = 'pemilik',
   ): Promise<RepositorySyncResult> {
     const guard = canPerformRepositoryMutation(dbRole, 'BACKUP_RESTORE');
     if (!guard.allowed) {
       return { ok: false, ...(guard.reason ? { error: guard.reason } : {}) };
     }
-    saveInventoryState(state);
-    await this.bootstrapEmptyCloudDatabase(state);
-    return { ok: true };
+    // DEF-002: Jangan lakukan upsert parsial yang menghilangkan transaksi/PO/retur/opname/write-off/ledger
+    // dan jangan menimpa localStorage pada mode Cloud.
+    return {
+      ok: false,
+      error:
+        'Impor/Restore Backup JSON massal tidak didukung di mode Cloud PostgreSQL karena ledger bersifat immutable dan seluruh entitas tidak boleh ditimpa parsial. Gunakan Mode Sandbox Lokal atau prosedur restore DBA.',
+    };
   }
 
   async syncDelta(
@@ -552,215 +553,218 @@ export class SupabaseRepository implements InventoryRepository {
       return { ok: false, ...(guard.reason ? { error: guard.reason } : {}) };
     }
 
-    saveInventoryState(next);
-    const client = await getSupabaseClient();
+    // DEF-006: Jangan menulis ke localStorage sebelum server Supabase mengonfirmasi sukses!
+    const client = await this.getClientFn();
     if (!client) {
-      return { ok: true };
+      return { ok: false, error: 'Koneksi Supabase tidak tersedia. Perubahan lokal dibatalkan.' };
     }
 
-    // 1. Penjualan Kasir -> Panggil Atomic FEFO PostgreSQL RPC (`FOR UPDATE` row locking)
-    if (kind === 'CHECKOUT_SALE') {
-      const tx = next.transactions.at(-1);
-      if (!tx) {
+    try {
+      // 1. Penjualan Kasir -> Atomic FEFO PostgreSQL RPC (`FOR UPDATE` row locking)
+      if (kind === 'CHECKOUT_SALE') {
+        const tx = next.transactions.at(-1);
+        if (!tx) {
+          return { ok: true };
+        }
+        const rpcLines = tx.items.map((item) => ({
+          lineId: item.lineId,
+          productId: item.productId,
+          unitName: item.unitName,
+          qty: item.inputQty,
+          priceTier: item.priceTier,
+          lineDiscount: item.lineDiscount,
+        }));
+        const { error } = await client.rpc('process_fefo_checkout', {
+          p_tx_id: tx.id,
+          p_invoice_number: tx.invoiceNumber,
+          p_business_date: tx.businessDate,
+          p_customer_name: tx.customerName,
+          p_payment_method: tx.paymentMethod,
+          p_discount: tx.totalDiscount,
+          p_cash_received: tx.cashReceived ?? tx.totalRevenue,
+          p_lines: rpcLines,
+          p_notes: tx.notes ?? null,
+        });
+        if (error) {
+          return { ok: false, error: `Supabase RPC ditolak: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
         return { ok: true };
       }
-      const rpcLines = tx.items.map((item) => ({
-        lineId: item.lineId,
-        productId: item.productId,
-        unitName: item.unitName,
-        qty: item.inputQty,
-        priceTier: item.priceTier,
-      }));
-      const { error } = await client.rpc('process_fefo_checkout', {
-        p_tx_id: tx.id,
-        p_invoice_number: tx.invoiceNumber,
-        p_business_date: tx.businessDate,
-        p_customer_name: tx.customerName,
-        p_payment_method: tx.paymentMethod,
-        p_discount: tx.totalDiscount,
-        p_cash_received: tx.cashReceived ?? tx.totalRevenue,
-        p_lines: rpcLines,
-        p_notes: tx.notes ?? null,
-      });
-      return error ? { ok: false, error: `Supabase RPC ditolak: ${error.message}` } : { ok: true };
-    }
 
-    // 2. Tambah Supplier
-    if (kind === 'SUPPLIER_WRITE') {
-      const sup = next.suppliers.at(-1);
-      if (!sup) return { ok: true };
-      const { error } = await client.from('suppliers').upsert({
-        id: sup.id,
-        code: sup.code,
-        name: sup.name,
-        contact_name: sup.contactName,
-        phone: sup.phone,
-        address: sup.address,
-        lead_time_days: sup.leadTimeDays,
-      });
-      return error ? { ok: false, error: `RLS Suppliers: ${error.message}` } : { ok: true };
-    }
-
-    // 3. Tambah / Ubah Katalog Produk
-    if (kind === 'CATALOG_WRITE') {
-      const changed = next.products.filter((p, idx) => prev.products[idx] !== p);
-      if (changed.length === 0) return { ok: true };
-      const { error } = await client.from('products').upsert(
-        changed.map((p) => ({
-          id: p.id,
-          sku: p.sku,
-          name: p.name,
-          category: p.category,
-          base_unit: p.baseUnit,
-          secondary_units: p.secondaryUnits,
-          primary_purchase_unit: p.primaryPurchaseUnit,
-          retail_price: p.retailPrice,
-          wholesale_price: p.wholesalePrice,
-          reorder_point: p.reorderPoint,
-          target_stock: p.targetStock,
-          supplier_id: p.supplierId,
-          is_active: p.isActive,
-        })),
-      );
-      return error ? { ok: false, error: `RLS Products: ${error.message}` } : { ok: true };
-    }
-
-    // 4. Terima PO, Retur, Opname, atau Write-off -> Sinkronkan perubahan batch + dokumen + append-only ledger
-    const changedBatches = next.batches.filter((b, idx) => prev.batches[idx] !== b);
-    if (changedBatches.length > 0) {
-      const supplierByProdId = new Map(next.products.map((p) => [p.id, p.supplierId]));
-      const defaultSupId = next.suppliers[0]?.id ?? 'sup-kopi';
-      const { error: batErr } = await client.from('batches').upsert(
-        changedBatches.map((b) => ({
-          id: b.id,
-          product_id: b.productId,
-          supplier_id: supplierByProdId.get(b.productId) ?? defaultSupId,
-          po_id: b.poId ?? null,
-          batch_code: b.batchCode,
-          expiry_date: b.expiryDate,
-          received_at: b.receivedAt,
-          unit_cost: b.unitCost,
-          initial_base_qty: b.initialBaseQty,
-          remaining_base_qty: b.remainingBaseQty,
-          status: b.status,
-          notes: b.notes ?? null,
-        })),
-      );
-      if (batErr) {
-        return { ok: false, error: `RLS Batches: ${batErr.message}` };
-      }
-    }
-
-    if (kind === 'PO_RECEIVE') {
-      const po = next.purchaseOrders.at(-1);
-      if (po) {
-        const { error } = await client.from('purchase_orders').insert({
-          id: po.id,
-          po_number: po.poNumber,
-          supplier_id: po.supplierId,
-          business_date: po.businessDate,
-          status: po.status,
-          items: po.items,
-          total_cost: po.totalCost,
-          notes: po.notes ?? null,
+      // 2. Tambah Supplier (master table via RLS)
+      if (kind === 'SUPPLIER_WRITE') {
+        const sup = next.suppliers.at(-1);
+        if (!sup) return { ok: true };
+        const { error } = await client.from('suppliers').upsert({
+          id: sup.id,
+          code: sup.code,
+          name: sup.name,
+          contact_name: sup.contactName,
+          phone: sup.phone,
+          address: sup.address,
+          lead_time_days: sup.leadTimeDays,
         });
-        if (error) return { ok: false, error: `RLS PO: ${error.message}` };
+        if (error) {
+          return { ok: false, error: `RLS Suppliers: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
+        return { ok: true };
       }
-    } else if (kind === 'RETURN_PROCESS') {
-      const ret = next.returns.at(-1);
-      if (ret) {
-        const { error } = await client.from('returns').insert({
-          id: ret.id,
-          return_number: ret.returnNumber,
-          transaction_id: ret.transactionId,
-          invoice_number: ret.invoiceNumber,
-          line_id: ret.lineId,
-          product_id: ret.productId,
-          business_date: ret.businessDate,
-          base_qty: ret.baseQty,
-          condition: ret.condition,
-          reason: ret.reason,
-          restored_allocations: ret.restoredAllocations,
-          refund_amount: ret.refundAmount,
-          cogs_reversed: ret.cogsReversed,
-        });
-        if (error) return { ok: false, error: `RLS Returns: ${error.message}` };
-      }
-    } else if (kind === 'OPNAME_RECONCILE') {
-      const op = next.opnames.slice(prev.opnames.length);
-      if (op.length > 0) {
-        const { error } = await client.from('opnames').insert(
-          op.map((o) => ({
-            id: o.id,
-            opname_number: o.opnameNumber,
-            business_date: o.businessDate,
-            batch_id: o.batchId,
-            product_id: o.productId,
-            system_base_qty: o.systemBaseQty,
-            physical_base_qty: o.physicalBaseQty,
-            diff_base_qty: o.diffBaseQty,
-            reason: o.reason,
+
+      // 3. Tambah / Ubah Katalog Produk (master table via RLS)
+      if (kind === 'CATALOG_WRITE') {
+        const changed = next.products.filter((p, idx) => prev.products[idx] !== p);
+        if (changed.length === 0) return { ok: true };
+        const { error } = await client.from('products').upsert(
+          changed.map((p) => ({
+            id: p.id,
+            sku: p.sku,
+            name: p.name,
+            category: p.category,
+            base_unit: p.baseUnit,
+            secondary_units: p.secondaryUnits,
+            primary_purchase_unit: p.primaryPurchaseUnit,
+            retail_price: p.retailPrice,
+            wholesale_price: p.wholesalePrice,
+            reorder_point: p.reorderPoint,
+            target_stock: p.targetStock,
+            supplier_id: p.supplierId,
+            is_active: p.isActive,
           })),
         );
-        if (error) return { ok: false, error: `RLS Opname: ${error.message}` };
+        if (error) {
+          return { ok: false, error: `RLS Products: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
+        return { ok: true };
       }
-    } else if (kind === 'BATCH_WRITEOFF') {
-      const wo = next.writeOffs.at(-1);
-      if (wo) {
-        const { error } = await client.from('write_offs').insert({
-          id: wo.id,
-          write_off_number: wo.writeOffNumber,
-          business_date: wo.businessDate,
-          batch_id: wo.batchId,
-          product_id: wo.productId,
-          written_off_base_qty: wo.writtenOffBaseQty,
-          unit_cost: wo.unitCostBase,
-          loss_value: wo.lossValue,
-          reason: wo.reason,
+
+      // 4. Terima PO -> Authoritative RPC (DEF-003: tanpa direct write ke batches/PO/ledger)
+      if (kind === 'PO_RECEIVE') {
+        const po = next.purchaseOrders.at(-1);
+        const batch = next.batches.at(-1);
+        const ledger = next.ledger.at(-1);
+        const poItem = po?.items[0];
+        if (!po || !batch || !ledger || !poItem) {
+          return { ok: false, error: 'Data penerimaan PO tidak lengkap untuk sinkronisasi.' };
+        }
+        const { error } = await client.rpc('receive_po_rpc', {
+          p_po_id: po.id,
+          p_po_number: po.poNumber,
+          p_batch_id: batch.id,
+          p_ledger_id: ledger.id,
+          p_supplier_id: po.supplierId,
+          p_product_id: poItem.productId,
+          p_unit_name: poItem.unitName,
+          p_qty: poItem.orderQty,
+          p_unit_cost_base: poItem.unitCostBase,
+          p_batch_code: poItem.batchCode,
+          p_expiry_date: poItem.expiryDate,
+          p_business_date: po.businessDate,
+          p_notes: po.notes ?? null,
         });
-        if (error) return { ok: false, error: `RLS Write-Off: ${error.message}` };
+        if (error) {
+          return { ok: false, error: `Supabase RPC PO ditolak: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
+        return { ok: true };
       }
-    }
 
-    const newLedger = next.ledger.slice(prev.ledger.length);
-    if (newLedger.length > 0) {
-      const { error: ledErr } = await client.from('stock_ledger').insert(
-        newLedger.map((entry) => ({
-          id: entry.id,
-          business_date: entry.businessDate,
-          type: entry.type,
-          product_id: entry.productId,
-          batch_id: entry.batchId,
-          batch_code: entry.batchCode,
-          qty_delta_base: entry.qtyDeltaBase,
-          balance_after_batch_base: entry.balanceAfterBatchBase,
-          unit_cost_base: entry.unitCostBase,
-          reference_id: entry.referenceId,
-          reference_code: entry.referenceCode,
-          note: entry.note,
-          actor_role: entry.actorRole ?? 'Gudang',
-          actor_name: entry.actorName ?? 'Staf Gudang',
-        })),
-      );
-      if (ledErr) {
-        return { ok: false, error: `RLS Stock Ledger: ${ledErr.message}` };
+      // 5. Retur Penjualan -> Authoritative RPC (DEF-003 & DEF-004)
+      if (kind === 'RETURN_PROCESS') {
+        const ret = next.returns.at(-1);
+        if (!ret) {
+          return { ok: false, error: 'Data retur tidak ditemukan untuk sinkronisasi.' };
+        }
+        const { error } = await client.rpc('process_return_rpc', {
+          p_return_id: ret.id,
+          p_return_number: ret.returnNumber,
+          p_transaction_id: ret.transactionId,
+          p_line_id: ret.lineId,
+          p_return_base_qty: ret.baseQty,
+          p_condition: ret.condition,
+          p_reason: ret.reason,
+          p_business_date: ret.businessDate,
+        });
+        if (error) {
+          return { ok: false, error: `Supabase RPC Retur ditolak: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
+        return { ok: true };
       }
-    }
 
-    return { ok: true };
+      // 6. Stock Opname (single / multi-batch atomik) -> Authoritative RPC (DEF-003 & DEF-007)
+      if (kind === 'OPNAME_RECONCILE') {
+        const newOpnames = next.opnames.slice(prev.opnames.length);
+        const newLedger = next.ledger.slice(prev.ledger.length);
+        if (newOpnames.length === 0) {
+          return { ok: true };
+        }
+        const ledgerByRef = new Map(newLedger.map((l) => [l.referenceId, l.id]));
+        const rpcItems = newOpnames.map((o) => ({
+          id: o.id,
+          opnameNumber: o.opnameNumber,
+          batchId: o.batchId,
+          physicalBaseQty: o.physicalBaseQty,
+          reason: o.reason,
+          ledgerId: ledgerByRef.get(o.id) ?? null,
+        }));
+        const businessDate = newOpnames[0]?.businessDate ?? next.referenceDate;
+        const { error } = await client.rpc('reconcile_opname_batch_rpc', {
+          p_items: rpcItems,
+          p_business_date: businessDate,
+        });
+        if (error) {
+          return { ok: false, error: `Supabase RPC Opname ditolak: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
+        return { ok: true };
+      }
+
+      // 7. Write-Off Batch -> Authoritative RPC (DEF-003)
+      if (kind === 'BATCH_WRITEOFF') {
+        const wo = next.writeOffs.at(-1);
+        const ledger = next.ledger.at(-1);
+        if (!wo || !ledger) {
+          return { ok: false, error: 'Data write-off tidak lengkap untuk sinkronisasi.' };
+        }
+        const { error } = await client.rpc('write_off_batch_rpc', {
+          p_wo_id: wo.id,
+          p_wo_number: wo.writeOffNumber,
+          p_ledger_id: ledger.id,
+          p_batch_id: wo.batchId,
+          p_reason: wo.reason,
+          p_business_date: wo.businessDate,
+        });
+        if (error) {
+          return { ok: false, error: `Supabase RPC Write-Off ditolak: ${error.message}` };
+        }
+        saveInventoryState(next, this.storage);
+        return { ok: true };
+      }
+
+      return { ok: false, error: `Jenis mutasi tidak didukung untuk sinkronisasi Cloud: ${kind}` };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Sinkronisasi Supabase gagal: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
   }
 
   async resetDemo(
-    referenceDate: string = toLocalIsoDate(),
+    _referenceDate: string = toLocalIsoDate(),
     dbRole: DbRole = 'pemilik',
   ): Promise<InventoryState> {
     const guard = canPerformRepositoryMutation(dbRole, 'RESET_DEMO');
     if (!guard.allowed) {
       throw new Error(guard.reason ?? 'Reset demo hanya diizinkan untuk Pemilik.');
     }
-    const fresh = resetDemoState(referenceDate);
-    await this.bootstrapEmptyCloudDatabase(fresh);
-    return fresh;
+    // DEF-002: Jangan lakukan reset/upsert parsial yang merusak histori Cloud.
+    throw new Error(
+      'Reset Data Demo tidak tersedia pada mode Cloud PostgreSQL karena ledger bersifat immutable. Gunakan Mode Sandbox Lokal untuk menguji reset demo.',
+    );
   }
 }
 

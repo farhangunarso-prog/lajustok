@@ -26,7 +26,7 @@ export {
 export { checkoutCart } from './engine/fefoCheckout.ts';
 export { receivePO } from './engine/stockIn.ts';
 export { processReturn } from './engine/returns.ts';
-export { reconcileOpname, writeOffBatch } from './engine/opnameAndWriteOff.ts';
+export { reconcileOpname, reconcileOpnameBatch, writeOffBatch } from './engine/opnameAndWriteOff.ts';
 export { computeMetrics } from './engine/analyticsAndPo.ts';
 export {
   addProduct,

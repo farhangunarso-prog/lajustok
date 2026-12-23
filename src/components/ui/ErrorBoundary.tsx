@@ -48,20 +48,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#0B0E17] p-6 text-slate-100">
+      <div className="flex min-h-dvh items-center justify-center bg-canvas p-6 text-ink">
         <section
           role="alert"
-          className="w-full max-w-md rounded-2xl border border-rose-500/35 bg-[#131726] p-6 text-center shadow-2xl"
+          className="w-full max-w-md rounded-2xl border border-[#FBCACA] bg-white p-6 text-center shadow-xl"
         >
-          <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-500/15 text-rose-300">
+          <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl border border-[#FBCACA] bg-danger-soft text-danger-ink">
             <AlertTriangle aria-hidden="true" className="size-6" />
           </div>
-          <h1 className="text-base font-bold text-white">Terjadi Gangguan Tampilan</h1>
-          <p className="mt-1.5 text-sm text-slate-300">
+          <h1 className="text-base font-bold text-ink">Terjadi Gangguan Tampilan</h1>
+          <p className="mt-1.5 text-sm text-[#5B5B73]">
             Data inventori Anda tetap aman di penyimpanan lokal. Coba muat ulang tampilan atau kembalikan data demo.
           </p>
           {this.state.message ? (
-            <p className="mt-3 rounded-xl border border-white/10 bg-[#0B0E17] px-3 py-2 text-xs text-rose-200">
+            <p className="mt-3 rounded-xl border border-[#FBCACA] bg-danger-soft px-3 py-2 text-xs text-danger-ink">
               {this.state.message}
             </p>
           ) : null}
@@ -69,14 +69,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 text-sm font-medium text-white shadow-sm hover:from-indigo-400 hover:to-violet-400"
+              className="cta-tangerine inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"
             >
               Muat Ulang Tampilan
             </button>
             <button
               type="button"
               onClick={this.handleResetDemo}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-sm font-medium text-slate-100 hover:bg-white/[0.08]"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#D8D6E6] bg-white px-4 text-sm font-semibold text-ink hover:bg-surface-hover"
             >
               <RotateCcw aria-hidden="true" className="size-4" />
               Reset Data Demo

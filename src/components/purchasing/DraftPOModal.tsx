@@ -110,15 +110,15 @@ export function DraftPOModal({ open, onClose }: DraftPOModalProps) {
       }
     >
       <div className="print-area flex flex-col gap-4">
-        <div className="rounded-xl border border-amber-500/35 bg-amber-500/12 p-3 text-sm text-amber-200">
+        <div className="rounded-xl border border-[#FED7AA] bg-accent-soft p-3 text-sm text-[#B54708]">
           <strong>Catatan status Draf:</strong> Draf PO ini hanya dokumen perencanaan dan{' '}
           <strong>belum menambah stok</strong>. Stok bertambah setelah barang benar-benar diterima melalui
           formulir <em>Stok Masuk (Terima PO)</em>.
         </div>
 
-        <header className="hidden border-b border-white/20 pb-2 print:block">
-          <p className="text-base font-bold">LajuStok — Draf Purchase Order (PO)</p>
-          <p className="text-xs">
+        <header className="hidden border-b border-border pb-2 print:block">
+          <p className="text-base font-bold text-ink">LAJUSTOK — Draf Purchase Order (PO)</p>
+          <p className="text-xs text-[#5B5B73]">
             Tanggal referensi: {formatDateID(state.referenceDate)} · Dokumen Data Demo
           </p>
         </header>
@@ -140,12 +140,12 @@ export function DraftPOModal({ open, onClose }: DraftPOModalProps) {
             return (
               <section
                 key={group.supplierId}
-                className="rounded-2xl border border-white/[0.08] bg-[#131726]/92 p-4"
+                className="rounded-2xl border border-border bg-[#FAFAFE] p-4"
               >
-                <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-white/[0.08] pb-2">
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2.5">
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-100">{group.supplierName}</h3>
-                    <p className="text-xs text-slate-400">
+                    <h3 className="text-sm font-bold text-ink">{group.supplierName}</h3>
+                    <p className="text-xs text-[#5B5B73]">
                       Estimasi lead time: {formatInteger(group.leadTimeDays)} hari
                       {supplier ? ` · ${supplier.phone}` : ''}
                     </p>
@@ -154,17 +154,17 @@ export function DraftPOModal({ open, onClose }: DraftPOModalProps) {
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone="brand">{group.items.length} SKU</Badge>
                       <Button compact className="no-print" onClick={() => copyWhatsAppPO(group.supplierId)}>
-                        <Copy aria-hidden="true" className="size-3.5 text-emerald-300" />
+                        <Copy aria-hidden="true" className="size-3.5 text-mint-ink" />
                         Salin WA PO
                       </Button>
                     </div>
-                    <p className="text-sm font-semibold text-slate-100">
+                    <p className="text-sm font-bold text-ink">
                       Estimasi {formatRupiah(groupTotal)}
                     </p>
                   </div>
                 </div>
 
-                <ul className="divide-y divide-white/[0.07]">
+                <ul className="divide-y divide-[#EFEFF6]">
                   {group.items.map((item) => {
                     const qtyText = getQtyText(item.productId, item.suggestedOrderQty);
                     const qtyNum = parseQty(qtyText);
@@ -179,13 +179,13 @@ export function DraftPOModal({ open, onClose }: DraftPOModalProps) {
                         className="grid gap-3 py-3 md:grid-cols-[1fr_10rem_auto] md:items-end"
                       >
                         <div>
-                          <p className="text-sm font-medium text-slate-100">{item.productName}</p>
-                          <p className="text-xs text-slate-400">
+                          <p className="text-sm font-semibold text-ink">{item.productName}</p>
+                          <p className="text-xs text-[#5B5B73]">
                             {item.sku} · Stok layak jual {formatInteger(item.availableStock)} / ROP{' '}
                             {formatInteger(item.reorderPoint)} · Target {formatInteger(item.targetStock)}
                           </p>
-                          <p className="mt-0.5 text-xs text-slate-400">
-                            Ekuivalen: <strong className="text-slate-100">{formatInteger(baseEquiv)}</strong>{' '}
+                          <p className="mt-0.5 text-xs text-[#5B5B73]">
+                            Ekuivalen: <strong className="text-ink">{formatInteger(baseEquiv)}</strong>{' '}
                             satuan dasar · Est. {formatRupiah(estSubtotal)}
                           </p>
                         </div>

@@ -54,7 +54,7 @@ interface InventoryApi {
   /** Satu-satunya jalur mutasi: menjalankan fungsi atomik inventoryEngine lalu menyinkronkan ke Repository aktif. */
   run: <T>(action: (current: InventoryState) => EngineResult<T>) => EngineResult<T>;
   /** Mengganti state dari hasil impor backup JSON yang sudah tervalidasi penuh. */
-  replaceState: (nextState: InventoryState) => void;
+  replaceState: (nextState: InventoryState) => boolean;
   /** Mencatat kejadian validasi anti-overselling menolak keranjang/kuantitas berlebih. */
   recordOversellingBlocked: () => void;
   resetDemo: () => void;
@@ -72,7 +72,7 @@ export function useInventory(): InventoryApi {
 
 export function InventoryProvider({ children }: { children: ReactNode }) {
   const { notify } = useToast();
-  const { status: authStatus, storageMode, user } = useAuth();
+  const { storageMode, user } = useAuth();
   const { dbRole } = useRole();
 
   const localRepo = useMemo(() => new LocalRepository(), []);
@@ -100,9 +100,9 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     }
   }, [initial.loaded.warning, notify]);
 
-  // Saat autentikasi Supabase aktif, muat data langsung dari PostgreSQL dengan RLS pengguna tersebut.
+  // Saat mode Supabase aktif dengan pengguna terverifikasi, muat data langsung dari PostgreSQL.
   useEffect(() => {
-    if (storageMode !== 'supabase' || authStatus !== 'authenticated' || !user) {
+    if (storageMode !== 'supabase' || !user) {
       setIsCloudLoading(false);
       return undefined;
     }
@@ -129,7 +129,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [storageMode, authStatus, user, supabaseRepo, notify]);
+  }, [storageMode, user, supabaseRepo, notify]);
 
   // Auto-save cache lokal saat di Mode Sandbox Lokal
   useEffect(() => {
@@ -180,11 +180,21 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
           .syncDelta(prevState, result.nextState, dbRole)
           .then((syncRes) => {
             if (!syncRes.ok) {
-              // Kembalikan state lokal apabila ditolak oleh PostgreSQL RLS / RPC di server
+              // DEF-006: Kembalikan React state DAN cache localStorage apabila sinkronisasi ditolak.
               stateRef.current = prevState;
               dispatch({ type: 'SET', state: prevState });
+              saveInventoryState(prevState);
               notify('error', syncRes.error ?? 'Sinkronisasi ke Supabase ditolak oleh kebijakan RLS.');
             }
+          })
+          .catch((err: unknown) => {
+            stateRef.current = prevState;
+            dispatch({ type: 'SET', state: prevState });
+            saveInventoryState(prevState);
+            notify(
+              'error',
+              `Sinkronisasi ke Supabase gagal: ${err instanceof Error ? err.message : String(err)}`,
+            );
           })
           .finally(() => setIsCloudSyncing(false));
       }
@@ -195,23 +205,36 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   );
 
   const replaceState = useCallback(
-    (nextState: InventoryState) => {
+    (nextState: InventoryState): boolean => {
       const guard = canPerformRepositoryMutation(dbRole, 'BACKUP_RESTORE');
       if (!guard.allowed) {
         notify('error', guard.reason ?? 'Impor backup hanya diizinkan untuk Pemilik.');
-        return;
+        return false;
       }
+
+      if (storageMode === 'supabase') {
+        // DEF-002: Jangan mengubah state atau localStorage bila restore massal ditolak di mode Cloud.
+        notify(
+          'error',
+          'Impor/Restore Backup JSON massal tidak didukung di mode Cloud PostgreSQL karena ledger bersifat immutable dan seluruh entitas tidak boleh ditimpa parsial. Gunakan Mode Sandbox Lokal atau prosedur restore DBA.',
+        );
+        return false;
+      }
+
+      // Atomic restore: simpan ke localStorage terlebih dahulu; bila gagal, state aktif tetap utuh.
+      const saved = saveInventoryState(nextState);
+      if (!saved.ok) {
+        notify('error', saved.error ?? 'Gagal menyimpan hasil restore ke penyimpanan lokal.');
+        return false;
+      }
+
       stateRef.current = nextState;
       dispatch({ type: 'SET', state: nextState });
       const nextSession = resetSessionMetrics(nextState);
       setSession(nextSession);
-
-      if (storageMode === 'supabase') {
-        setIsCloudSyncing(true);
-        void supabaseRepo.saveState(nextState, dbRole).finally(() => setIsCloudSyncing(false));
-      }
+      return true;
     },
-    [dbRole, storageMode, supabaseRepo, notify],
+    [dbRole, storageMode, notify],
   );
 
   const recordOversellingBlocked = useCallback(() => {
@@ -236,6 +259,14 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
           stateRef.current = fresh;
           dispatch({ type: 'SET', state: fresh });
           setSession(resetSessionMetrics(fresh));
+        })
+        .catch((err: unknown) => {
+          notify(
+            'error',
+            err instanceof Error
+              ? err.message
+              : 'Reset data demo tidak tersedia pada mode Cloud PostgreSQL.',
+          );
         })
         .finally(() => setIsCloudSyncing(false));
       return;

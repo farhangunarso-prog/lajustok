@@ -37,7 +37,7 @@ export function BatchDetailModal({ productId, onClose }: BatchDetailModalProps) 
   );
 
   const columns: readonly Column<Batch>[] = [
-    { key: 'code', header: 'Batch', cardRole: 'title', render: (b) => <span className="font-medium">{b.batchCode}</span> },
+    { key: 'code', header: 'Batch', cardRole: 'title', render: (b) => <span className="font-semibold text-ink">{b.batchCode}</span> },
     { key: 'exp', header: 'Kedaluwarsa', render: (b) => formatDateID(b.expiryDate) },
     {
       key: 'qty',
@@ -66,11 +66,11 @@ export function BatchDetailModal({ productId, onClose }: BatchDetailModalProps) 
     >
       <div className="flex flex-col gap-5">
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Batch Aktif & Karantina ({batches.length})
+          <h3 className="mb-2 text-xs font-bold text-[#5B5B73]">
+            Batch Aktif &amp; Karantina ({batches.length})
           </h3>
           {batches.length === 0 ? (
-            <p className="text-sm text-slate-400">Tidak ada batch dengan sisa stok untuk SKU ini.</p>
+            <p className="text-sm text-[#5B5B73]">Tidak ada batch dengan sisa stok untuk SKU ini.</p>
           ) : (
             <ResponsiveTable
               caption="Batch aktif dan karantina"
@@ -83,30 +83,30 @@ export function BatchDetailModal({ productId, onClose }: BatchDetailModalProps) 
         </section>
 
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <h3 className="mb-2 text-xs font-bold text-[#5B5B73]">
             Riwayat Mutasi Terakhir (Immutable Ledger)
           </h3>
           {recentLedger.length === 0 ? (
-            <p className="text-sm text-slate-400">Belum ada riwayat mutasi untuk SKU ini.</p>
+            <p className="text-sm text-[#5B5B73]">Belum ada riwayat mutasi untuk SKU ini.</p>
           ) : (
-            <ul className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 text-xs">
+            <ul className="divide-y divide-[#EFEFF6] rounded-xl border border-border bg-[#FAFAFE] px-3 text-xs">
               {recentLedger.map((entry) => (
                 <li key={entry.id} className="flex items-center justify-between gap-2 py-2.5">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-200">
+                    <p className="truncate font-semibold text-ink">
                       {entry.type} · {entry.batchCode}
                     </p>
-                    <p className="truncate text-slate-400">
+                    <p className="truncate text-[#5B5B73]">
                       {entry.referenceCode} · {formatDateTimeID(entry.timestamp)}
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 font-semibold tabular-nums ${
+                    className={`shrink-0 font-bold tabular-nums ${
                       entry.qtyDeltaBase > 0
-                        ? 'text-emerald-300'
+                        ? 'text-mint-ink'
                         : entry.qtyDeltaBase < 0
-                          ? 'text-rose-300'
-                          : 'text-slate-400'
+                          ? 'text-danger-ink'
+                          : 'text-[#5B5B73]'
                     }`}
                   >
                     {entry.qtyDeltaBase > 0 ? `+${entry.qtyDeltaBase}` : entry.qtyDeltaBase}

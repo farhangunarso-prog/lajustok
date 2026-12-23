@@ -1,4 +1,4 @@
-export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'brand';
+export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'brand' | 'info';
 
 export type ViewId = 'dashboard' | 'katalog' | 'stok-masuk' | 'kasir' | 'kartu-stok';
 

@@ -6,12 +6,13 @@ import { useNav } from '../../state/NavContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
 import type { Product, ProductMetrics } from '../../types/inventory.ts';
 import type { CatalogFilter } from '../../types/ui.ts';
-import { formatDualUnit, formatRupiah } from '../../utils/format.ts';
+import { formatDualUnit, formatInteger, formatRupiah } from '../../utils/format.ts';
 import { isBatchSellable, toggleProductActive } from '../../utils/inventoryEngine.ts';
 import { formatDaysOfInventory } from '../../utils/phase3Helpers.ts';
 import { describeStock } from '../../utils/presentation.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
+import { Card } from '../ui/Card.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { TextField } from '../ui/Fields.tsx';
@@ -126,7 +127,10 @@ export function Catalog() {
       return built.toSorted((a, b) => {
         const left = sortValue(a, sort.key);
         const right = sortValue(b, sort.key);
-        const compare = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'id-ID');
+        const compare =
+          typeof left === 'number' && typeof right === 'number'
+            ? left - right
+            : String(left).localeCompare(String(right), 'id-ID');
         return compare * direction;
       });
     }
@@ -159,8 +163,8 @@ export function Catalog() {
       cardRole: 'title',
       render: (row) => (
         <div>
-          <p className="font-medium text-slate-100">{row.product.name}</p>
-          <p className="text-xs text-slate-400">{row.product.sku}</p>
+          <p className="font-semibold text-ink">{row.product.name}</p>
+          <p className="text-xs text-[#5B5B73]">{row.product.sku}</p>
           {row.isShowcase && row.sellableBatches >= 2 ? (
             <div className="mt-1">
               <Badge tone="brand">Demo split-batch FEFO · {row.sellableBatches} batch aktif</Badge>
@@ -169,20 +173,27 @@ export function Catalog() {
         </div>
       ),
     },
-    { key: 'category', header: 'Kategori', sortable: true, render: (row) => row.product.category },
+    {
+      key: 'category',
+      header: 'Kategori',
+      sortable: true,
+      render: (row) => <span className="text-[#5B5B73]">{row.product.category}</span>,
+    },
     {
       key: 'stock',
       header: 'Stok layak jual',
       align: 'right',
       sortable: true,
-      render: (row) => formatDualUnit(row.metric.availableStock, row.product),
+      render: (row) => (
+        <span className="font-semibold text-ink">{formatDualUnit(row.metric.availableStock, row.product)}</span>
+      ),
     },
     {
       key: 'doi',
       header: 'Est. sisa hari',
       align: 'right',
       render: (row) => (
-        <span className={row.metric.daysOfInventory === null ? 'text-xs text-slate-400' : 'font-medium text-slate-100'}>
+        <span className={row.metric.daysOfInventory === null ? 'text-xs text-[#5B5B73]' : 'font-semibold text-ink'}>
           {formatDaysOfInventory(row.metric.daysOfInventory)}
         </span>
       ),
@@ -194,8 +205,11 @@ export function Catalog() {
       sortable: true,
       render: (row) => (
         <span>
-          {formatRupiah(row.product.retailPrice)} / {formatRupiah(row.product.wholesalePrice)}
-          <span className="block text-xs text-slate-400">per {row.product.baseUnit}</span>
+          <span className="font-semibold text-ink">
+            {formatRupiah(row.product.retailPrice)}
+          </span>{' '}
+          <span className="text-[#5B5B73]">/ {formatRupiah(row.product.wholesalePrice)}</span>
+          <span className="block text-xs text-[#5B5B73]">per {row.product.baseUnit}</span>
         </span>
       ),
     },
@@ -218,7 +232,7 @@ export function Catalog() {
       header: 'Aksi',
       cardRole: 'actions',
       render: (row) => (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           <Button compact onClick={() => setDetailId(row.product.id)} aria-label={`Rincian batch ${row.product.name}`}>
             Rincian batch
           </Button>
@@ -246,47 +260,52 @@ export function Catalog() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1 sm:max-w-md">
-          <TextField
-            label="Cari SKU, nama, atau kategori"
-            type="search"
-            value={query}
-            placeholder="Contoh: kopi, SUS-UHT, sirup"
-            onChange={(event) => setQuery(event.target.value)}
-          />
+      <Card className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 flex-1 sm:max-w-md">
+            <TextField
+              label="Cari SKU, nama, atau kategori"
+              type="search"
+              value={query}
+              placeholder="Contoh: kopi, SUS-UHT, sirup"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+          {permissions.canManageCatalog ? (
+            <Button variant="primary" onClick={() => openForm(null)}>
+              <Plus aria-hidden="true" className="size-4" />
+              Tambah SKU
+            </Button>
+          ) : (
+            <Badge tone="neutral">Mode Baca Saja (Kasir)</Badge>
+          )}
         </div>
-        {permissions.canManageCatalog ? (
-          <Button variant="primary" onClick={() => openForm(null)}>
-            <Plus aria-hidden="true" className="size-4" />
-            Tambah SKU
-          </Button>
-        ) : (
-          <Badge tone="neutral">Mode Baca Saja (Kasir)</Badge>
-        )}
-      </div>
 
-      <div role="group" aria-label="Filter status" className="flex flex-wrap gap-2">
-        {FILTERS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={filter === item.id}
-            onClick={() => setFilter(item.id)}
-            className={`min-h-11 rounded-full border px-4 text-sm font-medium transition-all duration-150 active:scale-[0.97] lg:min-h-9 ${
-              filter === item.id
-                ? 'border-indigo-400/50 bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-[0_4px_16px_-4px_rgb(99_102_241/0.6)]'
-                : 'border-white/12 bg-white/[0.04] text-slate-300 hover:border-indigo-400/40 hover:bg-white/[0.08] hover:text-white'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEFF6] pt-3">
+          <div role="group" aria-label="Filter status" className="flex flex-wrap gap-2">
+            {FILTERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={filter === item.id}
+                onClick={() => setFilter(item.id)}
+                className={`min-h-11 cursor-pointer rounded-full border px-4 text-sm font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] lg:min-h-9 ${
+                  filter === item.id
+                    ? 'border-sidebar bg-sidebar text-white shadow-[0_4px_14px_-4px_rgb(33_29_73/0.45)]'
+                    : 'border-border bg-[#FAFAFE] text-[#5B5B73] hover:border-[#C5C1DE] hover:bg-surface-subtle hover:text-ink'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
-      <p role="status" className="text-sm text-slate-400">
-        {rows.length} dari {state.products.length} SKU ditampilkan.
-      </p>
+          <p role="status" className="text-xs font-medium text-[#5B5B73]">
+            Menampilkan <strong className="text-ink">{formatInteger(rows.length)}</strong> dari{' '}
+            <strong className="text-ink">{formatInteger(state.products.length)}</strong> SKU
+          </p>
+        </div>
+      </Card>
 
       {rows.length === 0 ? (
         <EmptyState
@@ -300,7 +319,7 @@ export function Catalog() {
                 setFilter('semua');
               }}
             >
-              Reset pencarian & filter
+              Reset pencarian &amp; filter
             </Button>
           }
         />

@@ -85,17 +85,17 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-[#FAFAFE] px-4 py-3">
           <div className="flex items-center gap-3">
             <ProgressRing
               percent={(progress.completedCount / progress.totalCount) * 100}
               size={44}
-              colorClass={progress.completedCount === progress.totalCount ? 'stroke-emerald-400' : 'stroke-indigo-400'}
+              colorClass={progress.completedCount === progress.totalCount ? 'stroke-mint-strong' : 'stroke-accent-accessible'}
               label={`Progres pengujian ${progress.completedCount} dari ${progress.totalCount}`}
             />
             <div>
-              <p className="text-sm font-semibold text-slate-100">Progres pengujian nyata</p>
-              <p className="text-xs text-slate-400">Terdeteksi otomatis dari ledger</p>
+              <p className="text-sm font-bold text-ink">Progres pengujian nyata</p>
+              <p className="text-xs text-[#5B5B73]">Terdeteksi otomatis dari ledger</p>
             </div>
           </div>
           <Badge tone={progress.completedCount === progress.totalCount ? 'success' : 'brand'}>
@@ -104,11 +104,11 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
         </div>
 
         {progress.completedCount === progress.totalCount ? (
-          <div className="flex items-start gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-500/14 p-3.5 text-xs text-emerald-100">
-            <AnimatedCheck className="mt-0.5 size-5 shrink-0 text-emerald-300" />
+          <div className="flex items-start gap-3 rounded-2xl border border-[#B8E5D3] bg-mint-soft p-3.5 text-xs text-mint-ink">
+            <AnimatedCheck className="mt-0.5 size-5 shrink-0 text-mint-strong" />
             <div>
-              <p className="font-semibold text-white">Seluruh 3 Skenario Inti Terverifikasi (3/3)!</p>
-              <p className="mt-0.5 text-emerald-100/90">
+              <p className="font-bold text-[#0F513B]">Seluruh 3 Skenario Inti Terverifikasi (3/3)!</p>
+              <p className="mt-0.5">
                 Split-batch FEFO, blokir anti-overselling, dan audit trail immutable ledger telah terbukti berjalan penuh secara real-time.
               </p>
             </div>
@@ -120,23 +120,23 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
             <li
               key={step.id}
               className={`rounded-2xl border p-4 transition-colors ${
-                step.done ? 'border-emerald-400/35 bg-emerald-500/10' : 'border-white/[0.08] bg-white/[0.03]'
+                step.done ? 'border-[#B8E5D3] bg-[#F2FBF7]' : 'border-border bg-white'
               }`}
             >
               <div className="flex items-start gap-2.5">
                 {step.done ? (
-                  <AnimatedCheck className="mt-0.5 size-5 shrink-0 text-emerald-400" />
+                  <AnimatedCheck className="mt-0.5 size-5 shrink-0 text-mint-strong" />
                 ) : (
-                  <Circle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-slate-500" />
+                  <Circle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[#CBC9DC]" />
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-100">{step.title}</h3>
+                    <h3 className="text-sm font-bold text-ink">{step.title}</h3>
                     <Badge tone={step.done ? 'success' : 'neutral'}>
                       {step.done ? 'Terverifikasi' : 'Belum diuji'}
                     </Badge>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-400">{step.detail}</p>
+                  <p className="mt-1 text-xs/relaxed text-[#5B5B73]">{step.detail}</p>
                   <div className="mt-2.5">
                     <Button compact onClick={step.onAction}>
                       {step.actionLabel}
@@ -149,11 +149,12 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
           ))}
         </ol>
 
-        <p className="rounded-lg bg-white/[0.06] p-3 text-xs text-slate-300">
+        <p className="rounded-xl border border-[#EFEFF6] bg-canvas p-3 text-xs/relaxed text-[#5B5B73]">
           {storageMode === 'supabase'
             ? 'Sesi aktif tersinkron ke Supabase PostgreSQL dengan proteksi Row Level Security (RLS) dan RPC FEFO atomik.'
             : 'Saat ini berjalan pada Mode Sandbox Lokal (tersimpan di browser sebagai fallback otomatis).'}
-          {' '}Gunakan <strong>Reset Demo</strong> di bawah ini atau lewat menu <strong>Pengaturan → Data &amp; Backup</strong> kapan saja untuk kembali ke data awal.
+          {' '}Gunakan <strong className="text-ink">Reset Demo</strong> di bawah ini atau lewat menu{' '}
+          <strong className="text-ink">Pengaturan → Data &amp; Backup</strong> kapan saja untuk kembali ke data awal.
         </p>
       </div>
     </Drawer>

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
 
-type Variant = 'center' | 'sheet' | 'drawer';
+type Variant = 'center' | 'sheet' | 'drawer' | 'drawer-left';
 type Size = 'md' | 'lg' | 'xl';
 
 const SIZE_CLASSES: Record<Size, string> = {
@@ -62,10 +62,12 @@ export function Modal({
     variant === 'sheet'
       ? 'fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none rounded-t-3xl animate-sheet-in'
       : variant === 'drawer'
-        ? 'fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-md rounded-l-3xl animate-dialog-in'
-        : `m-auto w-[calc(100%-1.5rem)] ${SIZE_CLASSES[size]} rounded-2xl animate-dialog-in`;
+        ? 'fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-md rounded-l-3xl animate-drawer-right'
+        : variant === 'drawer-left'
+          ? 'fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-[min(20rem,88vw)] rounded-r-3xl animate-drawer-left'
+          : `m-auto w-[calc(100%-1.5rem)] ${SIZE_CLASSES[size]} rounded-2xl animate-dialog-in`;
 
-  const heightClass = variant === 'drawer' ? 'h-full' : 'max-h-[90dvh]';
+  const heightClass = variant === 'drawer' || variant === 'drawer-left' ? 'h-full' : 'max-h-[90dvh]';
 
   return (
     <dialog
@@ -85,17 +87,17 @@ export function Modal({
         }
         pointerDownOnBackdrop.current = false;
       }}
-      className={`overflow-hidden border border-white/[0.12] shadow-[0_28px_70px_-16px_rgb(0_0_0/0.8),0_0_0_1px_rgb(129_140_248/0.12)] ${placement}`}
+      className={`overflow-hidden border border-border bg-white text-ink shadow-[0_24px_64px_-16px_rgb(23_20_50/0.35)] ${placement}`}
     >
       {open ? (
         <div className={`flex ${heightClass} flex-col`}>
-          <header className="no-print flex items-start justify-between gap-3 border-b border-white/[0.08] bg-white/[0.02] px-4 py-3.5 md:px-5">
-            <div>
-              <h2 id={titleId} className="text-base font-semibold text-slate-100">
+          <header className="no-print flex items-start justify-between gap-3 border-b border-border bg-white px-4 py-3.5 md:px-5">
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-base font-bold text-ink">
                 {title}
               </h2>
               {description ? (
-                <p id={descId} className="mt-0.5 text-sm text-slate-400">
+                <p id={descId} className="mt-0.5 text-sm text-[#5B5B73]">
                   {description}
                 </p>
               ) : null}
@@ -104,14 +106,14 @@ export function Modal({
               type="button"
               onClick={onClose}
               aria-label="Tutup dialog"
-              className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
+              className="-mr-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-[#5B5B73] transition-colors hover:bg-surface-subtle hover:text-ink"
             >
               <X aria-hidden="true" className="size-5" />
             </button>
           </header>
           <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5">{children}</div>
           {footer ? (
-            <footer className="no-print flex flex-wrap justify-end gap-2 border-t border-white/[0.08] bg-[#0e121f]/80 px-4 py-3 md:px-5">
+            <footer className="no-print flex flex-wrap justify-end gap-2 border-t border-border bg-canvas px-4 py-3 md:px-5">
               {footer}
             </footer>
           ) : null}

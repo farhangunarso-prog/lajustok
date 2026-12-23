@@ -72,12 +72,12 @@ export function MarginRescueModal({ suggestion, onClose }: MarginRescueModalProp
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="rounded-xl border border-white/[0.08] bg-white/[0.04] p-3.5">
+        <div className="rounded-xl border border-border bg-[#FAFAFE] p-3.5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="text-sm font-semibold text-white">{product.name}</p>
-              <p className="text-xs text-slate-400">
-                Batch <strong className="text-slate-200">{batch.batchCode}</strong> · exp{' '}
+              <p className="text-sm font-bold text-ink">{product.name}</p>
+              <p className="text-xs text-[#5B5B73]">
+                Batch <strong className="text-ink">{batch.batchCode}</strong> · exp{' '}
                 {formatDateID(batch.expiryDate)} · sisa {formatDualUnit(qty, product)}
               </p>
             </div>
@@ -85,13 +85,13 @@ export function MarginRescueModal({ suggestion, onClose }: MarginRescueModalProp
           </div>
         </div>
 
-        <div className="rounded-xl border border-indigo-400/25 bg-indigo-500/10 p-4">
+        <div className="rounded-xl border border-[#DDD6FE] bg-[#F8F5FF] p-4">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="clearance-slider" className="flex items-center gap-1.5 text-sm font-semibold text-white">
-              <Sparkles aria-hidden="true" className="size-4 text-cyan-300" />
+            <label htmlFor="clearance-slider" className="flex items-center gap-1.5 text-sm font-bold text-ink">
+              <Sparkles aria-hidden="true" className="size-4 text-accent-accessible" />
               Diskon Clearance Simulasi
             </label>
-            <span className="rounded-lg bg-indigo-500/25 px-2.5 py-0.5 text-sm font-bold text-indigo-100 tabular-nums">
+            <span className="rounded-lg bg-sidebar px-2.5 py-0.5 text-sm font-bold text-white tabular-nums">
               {discountPct}%
             </span>
           </div>
@@ -103,12 +103,12 @@ export function MarginRescueModal({ suggestion, onClose }: MarginRescueModalProp
             step={5}
             value={discountPct}
             onChange={(event) => setDiscountPct(Number(event.target.value))}
-            className="mt-3 h-2 w-full cursor-pointer accent-indigo-500"
+            className="mt-3 h-2 w-full cursor-pointer accent-accent-accessible"
           />
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5B5B73]">
             <span>
               Harga normal {formatRupiah(normalUnitPrice)} → Promo{' '}
-              <strong className="text-cyan-200">{formatRupiah(promoUnitPrice)}</strong> / {product.baseUnit}
+              <strong className="text-sidebar">{formatRupiah(promoUnitPrice)}</strong> / {product.baseUnit}
             </span>
             <div className="flex gap-1.5">
               {[10, 20, 30, 40].map((preset) => (
@@ -116,10 +116,10 @@ export function MarginRescueModal({ suggestion, onClose }: MarginRescueModalProp
                   key={preset}
                   type="button"
                   onClick={() => setDiscountPct(preset)}
-                  className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                     discountPct === preset
-                      ? 'bg-indigo-500 text-white'
-                      : 'bg-white/[0.08] text-slate-300 hover:bg-white/[0.15]'
+                      ? 'bg-sidebar text-white'
+                      : 'border border-[#DDD6FE] bg-white text-lavender-ink hover:bg-lavender-soft'
                   }`}
                 >
                   {preset}%
@@ -130,16 +130,18 @@ export function MarginRescueModal({ suggestion, onClose }: MarginRescueModalProp
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-rose-500/35 bg-rose-500/12 p-3.5">
-            <p className="text-xs font-medium text-rose-200">Kerugian Jika Dibiarkan Expired</p>
-            <p className="mt-1 text-xl font-bold text-rose-100 tabular-nums">-{formatRupiah(lossIfExpired)}</p>
-            <p className="mt-1 text-xs text-rose-200/80">100% HPP batch ({formatRupiah(batch.unitCost)} × {qty}) hangus.</p>
+          <div className="rounded-xl border border-[#FBCACA] bg-danger-soft p-3.5">
+            <p className="text-xs font-semibold text-danger-ink">Kerugian Jika Dibiarkan Expired</p>
+            <p className="mt-1 text-xl font-extrabold text-[#991B1B] tabular-nums">-{formatRupiah(lossIfExpired)}</p>
+            <p className="mt-1 text-xs text-danger-ink">
+              100% HPP batch ({formatRupiah(batch.unitCost)} × {qty}) hangus.
+            </p>
           </div>
 
-          <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-3.5">
-            <p className="text-xs font-medium text-emerald-200">Potensi Nilai Terselamatkan</p>
-            <p className="mt-1 text-xl font-bold text-emerald-100 tabular-nums">{formatRupiah(rescuedCash)}</p>
-            <p className="mt-1 text-xs text-emerald-200/90">
+          <div className="rounded-xl border border-[#B8E5D3] bg-mint-soft p-3.5">
+            <p className="text-xs font-semibold text-mint-ink">Potensi Nilai Terselamatkan</p>
+            <p className="mt-1 text-xl font-extrabold text-[#0F513B] tabular-nums">{formatRupiah(rescuedCash)}</p>
+            <p className="mt-1 text-xs text-mint-ink">
               {projectedProfit >= 0
                 ? `Masih menyisakan laba bersih +${formatRupiah(projectedProfit)} di atas HPP.`
                 : `Menutup ${Math.round((rescuedCash / lossIfExpired) * 100)}% modal HPP (selisih ${formatRupiah(projectedProfit)}).`}

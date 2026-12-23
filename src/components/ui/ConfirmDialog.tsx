@@ -40,7 +40,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-sm text-ink-soft">{message}</div>
+      <div className="text-sm/relaxed text-[#5B5B73]">{message}</div>
     </Modal>
   );
 }

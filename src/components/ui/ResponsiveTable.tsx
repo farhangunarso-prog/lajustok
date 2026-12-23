@@ -27,7 +27,7 @@ interface ResponsiveTableProps<T> {
   maxHeightClass?: string | undefined;
 }
 
-/** Desktop (>= 768px): tabel dark-slate dengan header sticky glass. Mobile: daftar kartu ringkas. */
+/** Desktop (>= 768px): tabel enterprise terang dengan header sticky. Mobile: daftar kartu terstruktur. */
 export function ResponsiveTable<T>({
   caption,
   columns,
@@ -44,11 +44,11 @@ export function ResponsiveTable<T>({
   return (
     <>
       <div
-        className={`hidden overflow-auto rounded-2xl border border-white/[0.08] bg-[#131726]/88 shadow-[0_12px_36px_-18px_rgb(0_0_0/0.6)] backdrop-blur-sm md:block ${maxHeightClass}`}
+        className={`hidden overflow-auto rounded-2xl border border-border bg-white shadow-[0_1px_2px_rgb(23_20_50/0.04)] md:block ${maxHeightClass}`}
       >
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">{caption}</caption>
-          <thead className="sticky top-0 z-10 bg-[#171c30]/95 backdrop-blur-md shadow-[0_1px_0_rgb(255_255_255/0.08)]">
+          <thead className="sticky top-0 z-10 bg-[#F4F3F9] shadow-[0_1px_0_#E8E7F0]">
             <tr>
               {columns.map((column) => {
                 const active = sort?.key === column.key;
@@ -59,7 +59,7 @@ export function ResponsiveTable<T>({
                     key={column.key}
                     scope="col"
                     aria-sort={column.sortable ? (ariaSort ?? 'none') : undefined}
-                    className={`px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-400 ${
+                    className={`px-3.5 py-2.5 text-xs font-semibold tracking-wide text-[#5B5B73] ${
                       column.align === 'right' ? 'text-right' : 'text-left'
                     }`}
                   >
@@ -67,9 +67,9 @@ export function ResponsiveTable<T>({
                       <button
                         type="button"
                         onClick={() => onSort(column.key)}
-                        className={`-mx-2 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 uppercase tracking-wider transition-colors hover:bg-white/[0.08] hover:text-slate-100 ${
+                        className={`-mx-2 inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg px-2 tracking-wide transition-colors hover:bg-[#E8E6F2] hover:text-ink ${
                           column.align === 'right' ? 'flex-row-reverse' : ''
-                        } ${active ? 'text-indigo-300' : ''}`}
+                        } ${active ? 'font-bold text-accent-accessible' : ''}`}
                       >
                         {column.header}
                         <SortIcon aria-hidden="true" className="size-3.5" />
@@ -82,11 +82,11 @@ export function ResponsiveTable<T>({
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.06]">
+          <tbody className="divide-y divide-[#EFEFF6]">
             {rows.map((row) => (
               <tr
                 key={rowKey(row)}
-                className="align-top text-slate-200 transition-colors duration-150 hover:bg-[#1a1f35]/90"
+                className="align-top text-ink transition-colors duration-150 hover:bg-surface-hover"
               >
                 {columns.map((column) => (
                   <td
@@ -106,19 +106,21 @@ export function ResponsiveTable<T>({
         {rows.map((row) => (
           <li
             key={rowKey(row)}
-            className="rounded-2xl border border-white/[0.08] bg-[#131726]/92 p-3.5 shadow-[0_10px_28px_-16px_rgb(0_0_0/0.6)]"
+            className="enterprise-card rounded-2xl p-3.5"
           >
-            {titleColumn ? <div className="mb-2 text-sm font-semibold text-slate-100">{titleColumn.render(row)}</div> : null}
+            {titleColumn ? <div className="mb-2 text-sm font-semibold text-ink">{titleColumn.render(row)}</div> : null}
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
               {detailColumns.map((column) => (
                 <div key={column.key} className="contents">
-                  <dt className="text-slate-400">{column.header}</dt>
-                  <dd className="text-right tabular-nums text-slate-100">{column.render(row)}</dd>
+                  <dt className="text-[#5B5B73]">{column.header}</dt>
+                  <dd className="min-w-0 wrap-break-word text-right tabular-nums text-ink">
+                    {column.render(row)}
+                  </dd>
                 </div>
               ))}
             </dl>
             {actionColumn ? (
-              <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-white/[0.06] pt-2.5">
+              <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#EFEFF6] pt-2.5">
                 {actionColumn.render(row)}
               </div>
             ) : null}

@@ -318,6 +318,20 @@ export interface ReconcileOpnameInput {
   readonly actorName?: string;
 }
 
+export interface ReconcileOpnameBatchItem {
+  readonly batchId: string;
+  readonly physicalBaseQty: number;
+  readonly reason: string;
+}
+
+export interface ReconcileOpnameBatchInput {
+  readonly items: readonly ReconcileOpnameBatchItem[];
+  readonly businessDate?: string;
+  readonly timestamp?: string;
+  readonly actorRole?: ActorRoleLabel;
+  readonly actorName?: string;
+}
+
 export interface WriteOffBatchInput {
   readonly batchId: string;
   readonly reason: string;

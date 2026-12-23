@@ -166,10 +166,10 @@ function ProductFormBody({ product, onDone }: { product: Product | null; onDone:
           ref={summaryRef}
           tabIndex={-1}
           role="alert"
-          className="rounded-lg border border-rose-500/35 bg-rose-500/12 p-3 text-sm text-rose-200"
+          className="rounded-xl border border-[#FBCACA] bg-danger-soft p-3 text-sm text-danger-ink"
         >
-          <p className="flex items-center gap-2 font-semibold">
-            <TriangleAlert aria-hidden="true" className="size-4" />
+          <p className="flex items-center gap-2 font-bold">
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
             Data belum dapat disimpan ({summary.length} masalah)
           </p>
           <ul className="mt-1 list-disc pl-5">
@@ -181,7 +181,7 @@ function ProductFormBody({ product, onDone }: { product: Product | null; onDone:
       ) : null}
 
       {history ? (
-        <p className="rounded-lg bg-amber-500/12 p-3 text-sm text-amber-200">
+        <p className="rounded-xl border border-[#FED7AA] bg-accent-soft p-3 text-sm text-[#B54708]">
           SKU ini sudah punya riwayat batch/transaksi. Satuan dasar dan satuan yang pernah dipakai dikunci agar
           riwayat tetap utuh.
         </p>
@@ -200,8 +200,8 @@ function ProductFormBody({ product, onDone }: { product: Product | null; onDone:
         </SelectField>
       </div>
 
-      <fieldset className="flex flex-col gap-3 rounded-lg border border-white/[0.08] p-3">
-        <legend className="px-1 text-sm font-semibold text-slate-100">Satuan & konversi</legend>
+      <fieldset className="flex flex-col gap-3 rounded-xl border border-border bg-[#FAFAFE] p-3.5">
+        <legend className="px-1.5 text-sm font-bold text-ink">Satuan &amp; konversi</legend>
         <TextField
           label="Satuan dasar (terkecil)"
           required
@@ -211,7 +211,7 @@ function ProductFormBody({ product, onDone }: { product: Product | null; onDone:
           error={errors.baseUnit}
           onChange={(e) => patch({ baseUnit: e.target.value })}
         />
-        {errors.secondaryUnits ? <p className="text-sm text-rose-300">{errors.secondaryUnits}</p> : null}
+        {errors.secondaryUnits ? <p className="text-sm font-medium text-danger-ink">{errors.secondaryUnits}</p> : null}
         {form.units.map((unit, index) => {
           const used = usedUnits.has(unit.unitName);
           return (

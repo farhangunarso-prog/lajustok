@@ -10,12 +10,63 @@ import type {
 } from '../../types/inventory.ts';
 import { isValidIsoDate } from '../format.ts';
 import {
+  createUniqueDocCode,
+  createUniqueId,
   getAlreadyReturnedBaseQty,
   isPositiveInteger,
   makeTimestamp,
-  padSeq,
   resolveActor,
 } from './shared.ts';
+
+/**
+ * Menghitung pendapatan bersih efektif per baris setelah prorata diskon level transaksi
+ * secara deterministik (integer exact, sisa pembulatan diserap oleh baris layak terakhir).
+ */
+function getEffectiveNetLineRevenue(
+  transaction: InventoryState['transactions'][number],
+  lineId: string,
+): number {
+  const sumLineDiscounts = transaction.items.reduce((sum, item) => sum + item.lineDiscount, 0);
+  const txLevelDiscount = Math.max(0, transaction.totalDiscount - sumLineDiscounts);
+  const eligible = transaction.items.map((item) => ({
+    lineId: item.lineId,
+    netBefore: Math.max(0, item.lineRevenue - item.lineDiscount),
+  }));
+  const sumNetBefore = eligible.reduce((sum, item) => sum + item.netBefore, 0);
+  const target = eligible.find((item) => item.lineId === lineId);
+  if (!target) {
+    return 0;
+  }
+  if (txLevelDiscount <= 0 || sumNetBefore <= 0 || target.netBefore <= 0) {
+    return target.netBefore;
+  }
+
+  let lastEligibleIndex = -1;
+  for (let i = eligible.length - 1; i >= 0; i -= 1) {
+    if ((eligible[i]?.netBefore ?? 0) > 0) {
+      lastEligibleIndex = i;
+      break;
+    }
+  }
+
+  let allocatedSoFar = 0;
+  for (let i = 0; i < eligible.length; i += 1) {
+    const row = eligible[i];
+    if (!row || row.netBefore <= 0) {
+      continue;
+    }
+    const share =
+      i === lastEligibleIndex
+        ? Math.min(row.netBefore, Math.max(0, txLevelDiscount - allocatedSoFar))
+        : Math.min(row.netBefore, Math.floor((txLevelDiscount * row.netBefore) / sumNetBefore));
+    allocatedSoFar += share;
+    if (row.lineId === lineId) {
+      return Math.max(0, row.netBefore - share);
+    }
+  }
+
+  return target.netBefore;
+}
 
 export function processReturn(
   state: InventoryState,
@@ -124,14 +175,35 @@ export function processReturn(
     cogsReversed += subtotalCost;
   }
 
-  const returnSeq = state.returns.length + 1;
-  const returnId = `ret-${padSeq(returnSeq)}`;
-  const returnNumber = `RET-${businessDate.replaceAll('-', '')}-${padSeq(returnSeq, 3)}`;
+  const returnId = createUniqueId('ret');
+  const returnNumber = createUniqueDocCode('RET', businessDate);
   const timestamp = makeTimestamp(businessDate, input.timestamp);
 
-  // Hitung nominal refund proporsional (bilangan bulat Rupiah)
-  const netLineRevenue = txItem.lineRevenue - txItem.lineDiscount;
-  const refundAmount = Math.round((netLineRevenue * input.returnBaseQty) / txItem.baseQty);
+  // DEF-004: Hitung refund berdasarkan nilai bayar aktual setelah prorata diskon transaksi,
+  // kumulatif tepat Rupiah untuk retur bertahap, dan dibatasi sisa tagihan yang belum direfund.
+  const effectiveNetLineRevenue = getEffectiveNetLineRevenue(transaction, txItem.lineId);
+  const alreadyReturned = getAlreadyReturnedBaseQty(state, transaction.id, txItem.lineId);
+  let alreadyRefundedForLine = 0;
+  let alreadyRefundedForTx = 0;
+  for (const prevRet of state.returns) {
+    if (prevRet.transactionId === transaction.id) {
+      alreadyRefundedForTx += prevRet.refundAmount;
+      if (prevRet.lineId === txItem.lineId) {
+        alreadyRefundedForLine += prevRet.refundAmount;
+      }
+    }
+  }
+  const newTotalReturned = alreadyReturned + input.returnBaseQty;
+  const rawRefund =
+    newTotalReturned === txItem.baseQty
+      ? Math.max(0, effectiveNetLineRevenue - alreadyRefundedForLine)
+      : Math.max(
+          0,
+          Math.round((effectiveNetLineRevenue * newTotalReturned) / txItem.baseQty) -
+            alreadyRefundedForLine,
+        );
+  const maxTxRefundable = Math.max(0, transaction.totalRevenue - alreadyRefundedForTx);
+  const refundAmount = Math.min(rawRefund, maxTxRefundable);
 
   const restoreByBatchId = new Map<string, number>();
   if (input.condition === 'SELLABLE') {
@@ -160,17 +232,15 @@ export function processReturn(
 
   const nextBatchById = new Map<string, Batch>(nextBatches.map((b) => [b.id, b]));
   const newLedgerEntries: LedgerEntry[] = [];
-  let ledgerSeq = state.ledger.length;
   const actor = resolveActor(input.actorRole, input.actorName, 'Kasir');
 
   for (const alloc of restoredAllocations) {
-    ledgerSeq += 1;
     const currentBatch = nextBatchById.get(alloc.batchId) ?? batchById.get(alloc.batchId);
     const balanceAfter = currentBatch?.remainingBaseQty ?? 0;
 
     if (input.condition === 'SELLABLE') {
       newLedgerEntries.push({
-        id: `ldg-${padSeq(ledgerSeq, 5)}`,
+        id: createUniqueId('ldg'),
         timestamp,
         businessDate,
         type: 'RETUR_MASUK',
@@ -188,7 +258,7 @@ export function processReturn(
       });
     } else {
       newLedgerEntries.push({
-        id: `ldg-${padSeq(ledgerSeq, 5)}`,
+        id: createUniqueId('ldg'),
         timestamp,
         businessDate,
         type: 'RETUR_RUSAK',
