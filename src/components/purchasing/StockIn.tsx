@@ -1,0 +1,329 @@
+import { Suspense, lazy, useMemo, useState } from 'react';
+import { Building2, FileSpreadsheet, PackagePlus } from 'lucide-react';
+import { useInventory } from '../../state/InventoryContext.tsx';
+import { useNav } from '../../state/NavContext.tsx';
+import { useRole } from '../../state/RoleContext.tsx';
+import type { PurchaseOrder } from '../../types/inventory.ts';
+import { formatDateID, formatDualUnit, formatInteger, formatRupiah } from '../../utils/format.ts';
+import { receivePO } from '../../utils/inventoryEngine.ts';
+import { Button } from '../ui/Button.tsx';
+import { Card } from '../ui/Card.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
+import { IntegerField, SelectField, TextField, TextAreaField } from '../ui/Fields.tsx';
+import { ResponsiveTable } from '../ui/ResponsiveTable.tsx';
+import type { Column } from '../ui/ResponsiveTable.tsx';
+import { useToast } from '../ui/Toast.tsx';
+
+const DraftPOModal = lazy(() =>
+  import('./DraftPOModal.tsx').then((m) => ({ default: m.DraftPOModal })),
+);
+const AddSupplierModal = lazy(() =>
+  import('./AddSupplierModal.tsx').then((m) => ({ default: m.AddSupplierModal })),
+);
+
+interface FormState {
+  supplierId: string;
+  productId: string;
+  unitName: string;
+  qty: string;
+  unitCost: string;
+  batchCode: string;
+  expiryDate: string;
+  notes: string;
+}
+
+export function StockIn() {
+  const { state, metrics, productById, supplierById, run } = useInventory();
+  const { params } = useNav();
+  const { permissions } = useRole();
+  const { notify } = useToast();
+  const [draftPoOpen, setDraftPoOpen] = useState(false);
+  const [supplierModalOpen, setSupplierModalOpen] = useState(false);
+
+  const [form, setForm] = useState<FormState>(() => {
+    const prefill = params.prefillPo;
+    if (prefill) {
+      return {
+        supplierId: prefill.supplierId,
+        productId: prefill.productId,
+        unitName: prefill.unitName,
+        qty: String(prefill.qty),
+        unitCost: String(prefill.unitCostBase),
+        batchCode: '',
+        expiryDate: '',
+        notes: 'Diisi dari Draf PO otomatis',
+      };
+    }
+    return {
+      supplierId: state.suppliers[0]?.id ?? '',
+      productId: '',
+      unitName: '',
+      qty: '',
+      unitCost: '',
+      batchCode: '',
+      expiryDate: '',
+      notes: '',
+    };
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const supplierProducts = useMemo(
+    () => state.products.filter((product) => product.supplierId === form.supplierId && product.isActive),
+    [state.products, form.supplierId],
+  );
+  const product = productById.get(form.productId);
+  const unitOptions = product ? [product.baseUnit, ...product.secondaryUnits.map((unit) => unit.unitName)] : [];
+  const factor =
+    product && form.unitName
+      ? form.unitName === product.baseUnit
+        ? 1
+        : (product.secondaryUnits.find((unit) => unit.unitName === form.unitName)?.factorToBase ?? 0)
+      : 0;
+  const qtyNumber = /^\d+$/.test(form.qty) ? Number(form.qty) : 0;
+  const costNumber = /^\d+$/.test(form.unitCost) ? Number(form.unitCost) : 0;
+  const baseQtyPreview = qtyNumber * factor;
+
+  function patch(change: Partial<FormState>) {
+    setForm((current) => ({ ...current, ...change }));
+  }
+
+  function selectProduct(productId: string) {
+    const selected = productById.get(productId);
+    const lastBatch = state.batches.findLast((batch) => batch.productId === productId);
+    patch({
+      productId,
+      unitName: selected?.primaryPurchaseUnit ?? '',
+      unitCost: lastBatch ? String(lastBatch.unitCost) : '',
+    });
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = run((current) =>
+      receivePO(current, {
+        supplierId: form.supplierId,
+        productId: form.productId,
+        unitName: form.unitName,
+        qty: /^\d+$/.test(form.qty) ? Number(form.qty) : Number.NaN,
+        unitCostBase: /^\d+$/.test(form.unitCost) ? Number(form.unitCost) : Number.NaN,
+        batchCode: form.batchCode,
+        expiryDate: form.expiryDate,
+        timestamp: new Date().toISOString(),
+        actorRole: permissions.label,
+        actorName: permissions.actorName,
+        ...(form.notes.trim() ? { notes: form.notes } : {}),
+      }),
+    );
+    if (result.ok) {
+      setErrors({});
+      patch({ qty: '', batchCode: '', expiryDate: '', notes: '' });
+      notify(
+        'success',
+        `Stok masuk ${result.record.purchaseOrder.poNumber}: ${result.record.batch.batchCode} (+${formatInteger(result.record.batch.initialBaseQty)} ${product?.baseUnit ?? ''}).`,
+      );
+      return;
+    }
+    const byField: Record<string, string> = {};
+    for (const error of result.errors) {
+      byField[error.field] ??= error.message;
+    }
+    setErrors(byField);
+    notify('error', `Stok masuk belum disimpan: ${result.errors[0]?.message ?? 'data tidak valid.'}`);
+  }
+
+  const history = useMemo(() => state.purchaseOrders.toReversed().slice(0, 50), [state.purchaseOrders]);
+
+  const columns: readonly Column<PurchaseOrder>[] = [
+    { key: 'po', header: 'No. PO', cardRole: 'title', render: (po) => <span className="font-medium">{po.poNumber}</span> },
+    { key: 'date', header: 'Tanggal', render: (po) => formatDateID(po.businessDate) },
+    { key: 'supplier', header: 'Supplier', render: (po) => supplierById.get(po.supplierId)?.name ?? po.supplierId },
+    {
+      key: 'item',
+      header: 'Produk · Batch',
+      render: (po) => {
+        const item = po.items[0];
+        return item ? (
+          <span>
+            {item.productName}
+            <span className="block text-xs text-slate-400">
+              {item.batchCode} · exp {formatDateID(item.expiryDate)}
+            </span>
+          </span>
+        ) : (
+          '-'
+        );
+      },
+    },
+    {
+      key: 'qty',
+      header: 'Qty',
+      align: 'right',
+      render: (po) => {
+        const item = po.items[0];
+        const p = item ? productById.get(item.productId) : undefined;
+        return item && p ? formatDualUnit(item.baseQty, p) : '-';
+      },
+    },
+    { key: 'total', header: 'Total', align: 'right', render: (po) => formatRupiah(po.totalCost) },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-400">
+          Penerimaan barang baru menciptakan batch aktif dan entri <code>PO_MASUK</code> di kartu stok.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button compact onClick={() => setSupplierModalOpen(true)}>
+            <Building2 aria-hidden="true" className="size-4" />
+            Tambah Supplier
+          </Button>
+          <Button compact onClick={() => setDraftPoOpen(true)}>
+            <FileSpreadsheet aria-hidden="true" className="size-4" />
+            Draf PO Otomatis ({formatInteger(metrics.lowStockProductCount)} SKU &lt; ROP)
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <Card aria-labelledby="po-form-title" className="self-start">
+          <h2 id="po-form-title" className="mb-3 text-base font-semibold text-slate-100">
+            Terima Barang (PO)
+          </h2>
+          <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <SelectField
+              label="Supplier"
+              required
+              value={form.supplierId}
+              error={errors.supplierId}
+              onChange={(event) => patch({ supplierId: event.target.value, productId: '', unitName: '', unitCost: '' })}
+            >
+              {state.suppliers.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>
+                  {supplier.name} (lead time {supplier.leadTimeDays} hari)
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label="Produk"
+              required
+              value={form.productId}
+              error={errors.productId}
+              onChange={(event) => selectProduct(event.target.value)}
+            >
+              <option value="">Pilih produk…</option>
+              {supplierProducts.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} — {item.name}
+                </option>
+              ))}
+            </SelectField>
+            <div className="grid grid-cols-2 gap-3">
+              <IntegerField
+                label="Jumlah"
+                required
+                value={form.qty}
+                error={errors.qty}
+                onValueChange={(next) => patch({ qty: next })}
+              />
+              <SelectField
+                label="Satuan beli"
+                required
+                value={form.unitName}
+                error={errors.unitName}
+                disabled={!product}
+                onChange={(event) => patch({ unitName: event.target.value })}
+              >
+                {unitOptions.length === 0 ? <option value="">—</option> : null}
+                {unitOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <p role="status" className="rounded-lg bg-indigo-500/16 px-3 py-2 text-sm text-indigo-200">
+              {product && qtyNumber > 0 && factor > 0
+                ? `Konversi: ${formatInteger(qtyNumber)} ${form.unitName} = ${formatInteger(baseQtyPreview)} ${product.baseUnit}`
+                : 'Pratinjau konversi satuan dasar muncul setelah produk, jumlah, dan satuan diisi.'}
+            </p>
+            <IntegerField
+              label={`Harga beli per ${product?.baseUnit ?? 'satuan dasar'} (Rp)`}
+              required
+              value={form.unitCost}
+              error={errors.unitCostBase}
+              hint={
+                baseQtyPreview > 0 && costNumber > 0
+                  ? `Total pembelian ${formatRupiah(baseQtyPreview * costNumber)}`
+                  : 'HPP batch ini dipakai untuk menghitung laba kotor.'
+              }
+              onValueChange={(next) => patch({ unitCost: next })}
+            />
+            <TextField
+              label="Kode batch"
+              required
+              value={form.batchCode}
+              error={errors.batchCode}
+              placeholder="Contoh: KOP-C03"
+              onChange={(event) => patch({ batchCode: event.target.value })}
+            />
+            <TextField
+              label="Tanggal kedaluwarsa"
+              required
+              type="date"
+              min={state.referenceDate}
+              value={form.expiryDate}
+              error={errors.expiryDate}
+              onChange={(event) => patch({ expiryDate: event.target.value })}
+            />
+            <TextAreaField
+              label="Catatan (opsional)"
+              value={form.notes}
+              onChange={(event) => patch({ notes: event.target.value })}
+            />
+            <Button variant="primary" type="submit">
+              <PackagePlus aria-hidden="true" className="size-4" />
+              Simpan stok masuk
+            </Button>
+          </form>
+        </Card>
+
+        <section aria-labelledby="po-history-title" className="min-w-0">
+          <h2 id="po-history-title" className="mb-3 text-base font-semibold text-slate-100">
+            Riwayat Stok Masuk
+          </h2>
+          {history.length === 0 ? (
+            <EmptyState
+              icon={PackagePlus}
+              title="Belum ada stok masuk"
+              description="Isi formulir di samping untuk mencatat penerimaan barang pertama."
+            />
+          ) : (
+            <ResponsiveTable
+              caption="Riwayat penerimaan PO"
+              columns={columns}
+              rows={history}
+              rowKey={(po) => po.id}
+            />
+          )}
+        </section>
+      </div>
+
+      {draftPoOpen ? (
+        <Suspense fallback={null}>
+          <DraftPOModal open={draftPoOpen} onClose={() => setDraftPoOpen(false)} />
+        </Suspense>
+      ) : null}
+
+      {supplierModalOpen ? (
+        <Suspense fallback={null}>
+          <AddSupplierModal
+            open={supplierModalOpen}
+            onClose={() => setSupplierModalOpen(false)}
+            onCreated={(supplierId) => patch({ supplierId, productId: '', unitName: '', unitCost: '' })}
+          />
+        </Suspense>
+      ) : null}
+    </div>
+  );
+}

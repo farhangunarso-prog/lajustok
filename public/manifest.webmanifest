@@ -1,0 +1,18 @@
+{
+  "name": "LajuStok — Sistem Inventori FEFO & POS Enterprise",
+  "short_name": "LajuStok",
+  "description": "Sistem manajemen inventori berbasis FEFO, kasir multi-satuan, perlindungan anti-overselling, dan ledger kartu stok permanen untuk distributor UKM.",
+  "lang": "id",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0E17",
+  "theme_color": "#0B0E17",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
