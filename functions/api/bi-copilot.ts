@@ -26,9 +26,17 @@ interface PagesFunctionContext {
 const MAX_BODY_BYTES = 32 * 1024;
 const MAX_QUERY_CHARS = 500;
 const GEMINI_TIMEOUT_MS = 9_000;
+const TOTAL_UPSTREAM_BUDGET_MS = 10_500;
+const TRANSIENT_RETRY_DELAY_MS = 350;
+const MIN_RETRY_REMAINING_MS = 3_500;
+const RETRYABLE_UPSTREAM_STATUSES = new Set([500, 502, 503, 504]);
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQ = 20;
 const SAFE_MODEL_REGEX = /^[a-z0-9._-]+$/i;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const SYSTEM_INSTRUCTION = [
   'Anda adalah Asisten Business Intelligence (BI Copilot) untuk aplikasi manajemen bisnis dan inventori LAJUSTOK.',
@@ -319,88 +327,121 @@ export async function handleBiCopilotRequest(
     typeof contextObj.periodDays === 'number' ? contextObj.periodDays : 30;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-
-  try {
-    const geminiRes = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION }],
-        },
-        contents: [
+  const requestBody = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: SYSTEM_INSTRUCTION }],
+    },
+    contents: [
+      {
+        role: 'user',
+        parts: [
           {
-            role: 'user',
-            parts: [
-              {
-                text: JSON.stringify({
-                  question: query,
-                  structured_context: contextObj,
-                }),
-              },
-            ],
+            text: JSON.stringify({
+              question: query,
+              structured_context: contextObj,
+            }),
           },
         ],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 1200,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+      },
+    ],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 1200,
+      responseMimeType: 'application/json',
+    },
+  });
 
-    if (geminiRes.status === 429) {
-      return jsonResponse(429, { error: 'UPSTREAM_RATE_LIMITED' }, corsHeaders);
-    }
+  const deadlineMs = Date.now() + TOTAL_UPSTREAM_BUDGET_MS;
+  const maxAttempts = 2;
+  let lastUpstreamStatus: number | null = null;
+  let attempts = 0;
 
-    if (!geminiRes.ok) {
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      attempts = attempt;
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        return jsonResponse(504, { error: 'UPSTREAM_TIMEOUT', attempts }, corsHeaders);
+      }
+
+      const attemptTimeoutMs = Math.min(GEMINI_TIMEOUT_MS, remainingMs);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
+      let geminiRes: Response;
+      try {
+        geminiRes = await fetchImpl(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          signal: controller.signal,
+          body: requestBody,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (geminiRes.status === 429) {
+        return jsonResponse(429, { error: 'UPSTREAM_RATE_LIMITED' }, corsHeaders);
+      }
+
+      if (!geminiRes.ok) {
+        lastUpstreamStatus = geminiRes.status;
+        const canRetry =
+          attempt < maxAttempts &&
+          RETRYABLE_UPSTREAM_STATUSES.has(geminiRes.status) &&
+          deadlineMs - Date.now() > MIN_RETRY_REMAINING_MS;
+        if (canRetry) {
+          await sleep(TRANSIENT_RETRY_DELAY_MS);
+          continue;
+        }
+        return jsonResponse(
+          502,
+          { error: 'UPSTREAM_ERROR', status: geminiRes.status, attempts },
+          corsHeaders,
+        );
+      }
+
+      const geminiJson: unknown = await geminiRes.json();
+      const extracted = extractGeminiJson(geminiJson);
+      if (!extracted.ok) {
+        return jsonResponse(502, { error: extracted.reason, attempts }, corsHeaders);
+      }
+      const parsed = extracted.data;
+
       return jsonResponse(
-        502,
-        { error: 'UPSTREAM_ERROR', status: geminiRes.status },
+        200,
+        {
+          provider: 'gemini',
+          mode: 'generative',
+          model,
+          answer: {
+            headline: parsed.headline,
+            summary: parsed.summary,
+          },
+          headline: parsed.headline,
+          summary: parsed.summary,
+          dataPeriod: `${periodDays} hari`,
+          supportingMetrics: [],
+          recommendations: parsed.recommendations,
+        },
         corsHeaders,
       );
     }
 
-    const geminiJson: unknown = await geminiRes.json();
-    const extracted = extractGeminiJson(geminiJson);
-    if (!extracted.ok) {
-      return jsonResponse(502, { error: extracted.reason }, corsHeaders);
-    }
-    const parsed = extracted.data;
-
     return jsonResponse(
-      200,
-      {
-        provider: 'gemini',
-        mode: 'generative',
-        model,
-        answer: {
-          headline: parsed.headline,
-          summary: parsed.summary,
-        },
-        headline: parsed.headline,
-        summary: parsed.summary,
-        dataPeriod: `${periodDays} hari`,
-        supportingMetrics: [],
-        recommendations: parsed.recommendations,
-      },
+      502,
+      { error: 'UPSTREAM_ERROR', status: lastUpstreamStatus, attempts },
       corsHeaders,
     );
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
     return jsonResponse(
       isAbort ? 504 : 502,
-      { error: isAbort ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_NETWORK_ERROR' },
+      { error: isAbort ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_NETWORK_ERROR', attempts },
       corsHeaders,
     );
-  } finally {
-    clearTimeout(timer);
   }
 }
 

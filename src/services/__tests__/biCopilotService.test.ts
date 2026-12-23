@@ -181,4 +181,243 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     expect((emptyCtx.business as { hppRatioPct: number | null }).hppRatioPct).toBeNull();
     expect(emptyCtx.paymentMix).toBeUndefined();
   });
+
+  it('12. Stage 5.36: nilai persediaan (Q13) dan multi-intent bertypo ringan (Q29) + RBAC', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+    const expectedInvVal = formatRupiah(snap.inventory.totalInventoryValue);
+
+    const q13Owner = await queryBiCopilot(seed, 'Berapa nilai persediaan?', 30, OWNER_OPTS);
+    expect(q13Owner.intent).toBe('inventory');
+    expect(q13Owner.headline).toContain(expectedInvVal);
+    expect(q13Owner.metrics.some((m) => m.label === 'Nilai Persediaan' && m.value === expectedInvVal)).toBe(true);
+
+    // RBAC: Kasir tidak melihat nilai HPP persediaan
+    const q13Kasir = await queryBiCopilot(seed, 'Berapa nilai persediaan?', 30, KASIR_OPTS);
+    expect(q13Kasir.headline).toMatch(/dibatasi/i);
+    expect(q13Kasir.headline).not.toContain(expectedInvVal);
+
+    // Structured context menyertakan totalInventoryValue hanya untuk Pemilik
+    const ownerCtx = buildStructuredPromptContext(snap, 'Nilai persediaan', OWNER_OPTS);
+    const kasirCtx = buildStructuredPromptContext(snap, 'Nilai persediaan', KASIR_OPTS);
+    expect(ownerCtx).toHaveProperty('totalInventoryValue', snap.inventory.totalInventoryValue);
+    expect(kasirCtx).not.toHaveProperty('totalInventoryValue');
+
+    // Multi-intent dengan typo ringan (Q29)
+    const q29 = await queryBiCopilot(
+      seed,
+      'omset prodak terlaris dan stok menpis skrg brp?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(q29.summary).toContain(formatRupiah(snap.business.revenue));
+    expect(q29.summary).toContain(snap.sales.topProducts[0]!.name);
+    expect(q29.summary).toContain(String(snap.inventory.lowStockItems.length));
+
+    // RBAC tetap dihormati pada multi-intent (Gudang tidak melihat omzet)
+    const q29Gudang = await queryBiCopilot(
+      seed,
+      'omset prodak terlaris dan stok menpis skrg brp?',
+      30,
+      GUDANG_OPTS,
+    );
+    expect(q29Gudang.summary).toMatch(/dibatasi/i);
+    expect(q29Gudang.summary).not.toContain(formatRupiah(snap.business.revenue));
+
+    // Conditional clause with comma ("Kalau ..., berapa potensi kerugian?") must NOT trigger false multi-intent
+    const condExpiry = await queryBiCopilot(
+      seed,
+      'Kalau semua stok hampir basi tidak terjual, berapa potensi kerugian modalnya?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(condExpiry.intent).toBe('expiry');
+    expect(condExpiry.headline).not.toMatch(/multi-topik/i);
+  });
+
+  it('13. Stage 5.37: lowStockTop memuat nama & satuan produk akurat, tanpa duplikat atau field sensitif', () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+    const productBySku = new Map(seed.products.map((p) => [p.sku, p]));
+
+    const ownerCtx = buildStructuredPromptContext(snap, 'Stok terendah', OWNER_OPTS);
+    const gudangCtx = buildStructuredPromptContext(snap, 'Stok terendah', GUDANG_OPTS);
+
+    expect(ownerCtx.lowStockTop.length).toBeGreaterThan(0);
+    const seenSkus = new Set<string>();
+    for (const row of ownerCtx.lowStockTop) {
+      const prod = productBySku.get(row.sku);
+      expect(prod).toBeDefined();
+      expect(prod?.isActive).toBe(true);
+      expect(row.name).toBe(prod?.name);
+      expect(row.baseUnit).toBe(prod?.baseUnit);
+      expect(row.available).toBeLessThan(row.rop);
+      expect(seenSkus.has(row.sku)).toBe(false);
+      seenSkus.add(row.sku);
+      expect(row).not.toHaveProperty('wholesalePrice');
+      expect(row).not.toHaveProperty('unitCost');
+    }
+
+    // RBAC: Gudang tetap melihat lowStockTop tanpa totalInventoryValue atau business revenue
+    expect(gudangCtx.lowStockTop.length).toBe(ownerCtx.lowStockTop.length);
+    expect(gudangCtx).not.toHaveProperty('totalInventoryValue');
+    expect(gudangCtx.business).toEqual({ restricted: true });
+  });
+
+  it('14. Stage 5.37: padanan istilah bisnis/inventori/akuntansi Indonesia & kanal pembayaran (tanpa halusinasi)', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+
+    const payRes = await queryBiCopilot(seed, 'Orang-orang lebih sering bayar pakai QRIS atau transfer sih?', 30, OWNER_OPTS);
+    expect(payRes.intent).toBe('business');
+    expect(payRes.headline).toMatch(/Transfer/i);
+    expect(payRes.summary).toContain('QRIS');
+    expect(payRes.summary).toContain('Transfer');
+
+    const cogsRes = await queryBiCopilot(seed, 'Berapakah total biaya pokok barang terjual dan selisihnya terhadap pemasukan bersih?', 30, OWNER_OPTS);
+    expect(cogsRes.intent).toBe('profit');
+    expect(cogsRes.summary).toContain(formatRupiah(snap.profit.totalCogsInPeriod));
+
+    const assetRes = await queryBiCopilot(seed, 'Total aset stok yang masih layak jual saat ini nilainya berapa?', 30, OWNER_OPTS);
+    expect(assetRes.intent).toBe('inventory');
+    expect(assetRes.headline).toContain(formatRupiah(snap.inventory.totalInventoryValue));
+
+    const reorderRes = await queryBiCopilot(seed, 'barang apa yg hrs cepet dipesan ulang ke supplier?', 30, OWNER_OPTS);
+    expect(reorderRes.intent).toBe('inventory');
+    expect(reorderRes.headline).toContain(String(snap.inventory.lowStockItems.length));
+
+    const overstockRes = await queryBiCopilot(seed, 'Apakah ada persediaan yang menumpuk berlebihan di gudang sekarang?', 30, OWNER_OPTS);
+    expect(overstockRes.intent).toBe('inventory');
+    expect(overstockRes.metrics.some((m) => m.label === 'Stok Berlebih' && m.value === '0')).toBe(true);
+
+    const safetyRes = await queryBiCopilot(seed, 'Berapa sisa SKU yang di bawah batas aman dan berapa estimasi dana pembeliannya?', 30, OWNER_OPTS);
+    expect(safetyRes.intent).toBe('inventory');
+    expect(safetyRes.summary).toContain(formatRupiah(snap.inventory.totalRestockEstimate));
+
+    // RBAC tetap aman untuk padanan pembayaran dan biaya pokok
+    const payGudang = await queryBiCopilot(seed, 'Lebih banyak QRIS atau transfer?', 30, GUDANG_OPTS);
+    expect(payGudang.headline).toMatch(/dibatasi/i);
+    const cogsKasir = await queryBiCopilot(seed, 'Berapa biaya pokok barang terjual?', 30, KASIR_OPTS);
+    expect(cogsKasir.headline).toMatch(/dibatasi/i);
+
+    // Kata "melakukan" tidak boleh salah cocok dengan "laku" (N19 regression)
+    const cashierMistake = await queryBiCopilot(
+      seed,
+      'Siapa nama kasir yang paling sering melakukan kesalahan input?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(cashierMistake.intent).toBe('insufficient');
+    expect(cashierMistake.isInsufficientData).toBe(true);
+
+    // Multi-intent nilai persediaan + terlaris (N17 regression)
+    const multiInvSales = await queryBiCopilot(
+      seed,
+      'brp nilai persediaan dan produk apa yg paling laris?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(multiInvSales.summary).toContain(formatRupiah(snap.inventory.totalInventoryValue));
+    expect(multiInvSales.summary).toContain(snap.sales.topProducts[0]!.name);
+  });
+
+  it('15. Stage 5.38: N01 (AOV), N04 (belum terjual), overstock headline, dan top gross profit', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+
+    const aov = await queryBiCopilot(
+      seed,
+      'Berapakah rata-rata nilai belanja per transaksi dalam 30 hari?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(aov.intent).toBe('business');
+    expect(aov.headline).toContain(formatRupiah(snap.business.avgOrderValue));
+
+    const unsold = await queryBiCopilot(
+      seed,
+      'Ada SKU yang belum terjual sama sekali dalam 30 hari?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(unsold.intent).toBe('sales');
+    expect(unsold.headline).toContain(snap.sales.slowProducts[0]!.name);
+
+    const overstock = await queryBiCopilot(
+      seed,
+      'Apakah saat ini ada kelebihan stok di toko?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(overstock.intent).toBe('inventory');
+    expect(overstock.headline).toMatch(/0 SKU overstock/i);
+
+    const topProfit = await queryBiCopilot(
+      seed,
+      'Produk mana yang menyumbang keuntungan kotor paling besar?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(topProfit.intent).toBe('profit');
+    expect(topProfit.headline).toMatch(/Kopi Arabika/i);
+  });
+
+  it('16. Stage 5.38: conversational greeting tanpa memanggil proxy Gemini + kombinasi sapaan & pertanyaan bisnis', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+    let proxyCalled = 0;
+    const mockProxy = async () => {
+      proxyCalled += 1;
+      return new Response(JSON.stringify({ error: 'should not be called' }), { status: 500 });
+    };
+
+    const pureGreetings: readonly string[] = [
+      'Hai',
+      'Halo',
+      'Hi',
+      'Hello',
+      'haloo!!',
+      'Selamat pagi',
+      'Selamat siang',
+      'Selamat sore',
+      'Selamat malam',
+      'Apa kabar?',
+      'Terima kasih',
+      'Makasih ya',
+      'Dadah',
+    ];
+
+    for (const msg of pureGreetings) {
+      const res = await queryBiCopilot(seed, msg, 30, {
+        ...OWNER_OPTS,
+        proxyUrl: '/api/bi-copilot',
+        fetchImpl: mockProxy,
+      });
+      expect(res.intent).toBe('greeting');
+      expect(res.provider).toBe('local-analytics');
+      expect(res.metrics).toHaveLength(0);
+      expect(res.headline).not.toMatch(/Rp\d/);
+    }
+    expect(proxyCalled).toBe(0);
+
+    // Kombinasi sapaan + pertanyaan bisnis -> TIDAK tertahan sebagai greeting
+    const greetSales = await queryBiCopilot(seed, 'Halo, berapa omzet hari ini?', 30, OWNER_OPTS);
+    expect(greetSales.intent).toBe('business');
+    expect(greetSales.headline).toContain(formatRupiah(snap.business.revenue));
+    expect(greetSales.summary.startsWith('Halo!')).toBe(true);
+
+    const greetStock = await queryBiCopilot(
+      seed,
+      'Selamat pagi, bagaimana kondisi stok sekarang?',
+      30,
+      OWNER_OPTS,
+    );
+    expect(greetStock.intent).toBe('inventory');
+    expect(greetStock.summary.startsWith('Selamat pagi!')).toBe(true);
+    expect(greetStock.headline).toContain(String(snap.inventory.lowStockItems.length));
+
+    // Kata "hari" / "hijau" tidak boleh salah dianggap sapaan
+    const greetOos = await queryBiCopilot(seed, 'Halo, berapa cuaca besok?', 30, OWNER_OPTS);
+    expect(greetOos.intent).toBe('insufficient');
+  });
 });

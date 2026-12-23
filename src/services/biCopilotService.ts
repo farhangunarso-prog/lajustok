@@ -7,6 +7,7 @@ export type BiProvider = 'gemini' | 'local-analytics';
 export type BiAnswerMode = 'generative' | 'rule-based';
 
 export type BiIntent =
+  | 'greeting'
   | 'business'
   | 'inventory'
   | 'expiry'
@@ -83,49 +84,166 @@ export function readBiProxyUrl(
   return url;
 }
 
-export function classifyBiIntent(rawQuery: string): BiIntent {
+function normalizeQueryText(rawQuery: string): string {
+  return rawQuery
+    .trim()
+    .toLowerCase()
+    .replace(/\bprodak\b/g, 'produk')
+    .replace(/\bmenpis\b|\bmnipis\b/g, 'menipis')
+    .replace(/\bskrg\b|\bskr\b/g, 'sekarang')
+    .replace(/\bbrp\b|\bbrapa\b/g, 'berapa')
+    .replace(/\bomset\b/g, 'omzet')
+    .replace(/\bjml\b/g, 'jumlah')
+    .replace(/\btrx\b/g, 'transaksi')
+    .replace(/\bkadaluwarsa\b|\bkadaluarsa\b/g, 'kedaluwarsa');
+}
+
+function isInsufficientQuery(q: string): boolean {
+  return (
+    /cuaca|saham|gaji|pajak pribadi|berita|resep|kurs dollar|crypto/.test(q) ||
+    /biaya operasional|tagihan listrik|listrik|sewa ruko|sewa tempat|ongkos kirim pribadi/.test(q) ||
+    /prediksi|proyeksi|ramalan|forecast|tahun depan|bulan depan|minggu depan|kuartal depan|angka(?:nya)?\s+(?:yang\s+)?pasti/.test(q) ||
+    /tidak tersedia|di luar dataset|tidak ada (?:dalam|di) data|tanggal yang tidak/.test(q) ||
+    /pelanggan.*(?:terbesar|terbanyak|paling besar|paling sering|top)|customer.*(?:terbesar|terbanyak)|siapa (?:nama )?pelanggan|pengeluaran terbesar/.test(q)
+  );
+}
+
+const SALES_RE =
+  /terlaris|paling laris|\blaris\b|\blaku\b|\btop\b|kategori|lambat|\bslow\b|tidak bergerak|(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|pola|kontribusi penjualan|penjualan terbesar|produk terbesar|berkontribusi/;
+const PROFIT_RE = /margin|laba|untung|profit|hpp|cogs|harga pokok|biaya pokok|modal barang|rugi|menurun|turun|write-off/;
+const EXPIRY_RE =
+  /kedaluwarsa|expired|exp\b|fefo|karantina|basi|rusak|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas)|bagaimana.*batch|aturan.*batch|pemilihan batch/;
+const INVENTORY_RE =
+  /restock|(?:di)?pesan ulang|order ulang|kondisi stok|status stok|stok(?:nya)?\s+(?:paling )?(?:rendah|kritis|terendah|sedikit)|paling sedikit|nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan|batas (?:aman|minimum)|di bawah minimum|stockout|kehabisan stok|hampir habis|menipis|habis|reorder|rop|overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk|perputaran|beli lagi|po\b/;
+const RECOMMENDATIONS_RE =
+  /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|masalah utama|fokus utama|area perbaikan|evaluasi operasional/;
+const BUSINESS_RE =
+  /omzet|penjualan|performa|ringkasan|tren|bulan ini|minggu ini|pendapatan|revenue|jumlah transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/;
+
+interface GreetingMatch {
+  readonly isPureGreeting: boolean;
+  readonly kind: 'morning' | 'noon' | 'afternoon' | 'evening' | 'howareyou' | 'thanks' | 'farewell' | 'hello';
+  readonly prefix: string;
+  readonly fullReply: string;
+}
+
+const GREETING_PATTERNS: readonly {
+  readonly kind: GreetingMatch['kind'];
+  readonly re: RegExp;
+  readonly prefix: string;
+  readonly fullReply: string;
+}[] = [
+  {
+    kind: 'thanks',
+    re: /\b(?:terima\s*kasih+|makasi+h?|trims|thanks?|thank\s*you|tq|ty)\b/gi,
+    prefix: 'Sama-sama!',
+    fullReply: 'Sama-sama! Jika ada yang ingin diperiksa, silakan tanyakan.',
+  },
+  {
+    kind: 'farewell',
+    re: /\b(?:dada+h?|bye+|good\s*bye|sampai\s+jumpa)\b/gi,
+    prefix: 'Sampai jumpa!',
+    fullReply: 'Sampai jumpa! Kapan saja butuh analisis bisnis LAJUSTOK, silakan kembali.',
+  },
+  {
+    kind: 'howareyou',
+    re: /\b(?:apa\s+kabar|(?:gimana|gmna|gmn)\s+kabar(?:nya)?|kabar(?:nya)?\s+(?:gimana|baik))\b/gi,
+    prefix: 'Kabar baik!',
+    fullReply: 'Kabar baik! Saya siap membantu menganalisis penjualan, persediaan, dan laporan bisnis LAJUSTOK. Ada yang ingin diperiksa?',
+  },
+  {
+    kind: 'morning',
+    re: /\b(?:selamat|slmt|met)\s+pagi+\b|\bpagi+\b/gi,
+    prefix: 'Selamat pagi!',
+    fullReply: 'Selamat pagi! Ada yang ingin Anda analisis hari ini?',
+  },
+  {
+    kind: 'noon',
+    re: /\b(?:selamat|slmt|met)\s+siang+\b|\bsiang+\b/gi,
+    prefix: 'Selamat siang!',
+    fullReply: 'Selamat siang! Ada yang ingin Anda analisis hari ini?',
+  },
+  {
+    kind: 'afternoon',
+    re: /\b(?:selamat|slmt|met)\s+sore+\b|\bsore+\b/gi,
+    prefix: 'Selamat sore!',
+    fullReply: 'Selamat sore! Ada yang ingin Anda analisis hari ini?',
+  },
+  {
+    kind: 'evening',
+    re: /\b(?:selamat|slmt|met)\s+malam+\b|\bmalam+\b/gi,
+    prefix: 'Selamat malam!',
+    fullReply: 'Selamat malam! Ada yang ingin Anda analisis hari ini?',
+  },
+  {
+    kind: 'hello',
+    re: /\b(?:hai+|halo+|hallo+|helo+|hello+|hi+|hey+|assalamu'?alaikum|permisi)\b/gi,
+    prefix: 'Halo!',
+    fullReply:
+      'Halo! Ada yang bisa saya bantu? Saya bisa membantu menganalisis penjualan, persediaan, stok kritis, dan laporan bisnis LAJUSTOK.',
+  },
+];
+
+export function detectGreeting(rawQuery: string): GreetingMatch | null {
   const q = rawQuery.trim().toLowerCase();
   if (!q) {
-    return 'insufficient';
+    return null;
   }
-  // Priority 1: Guard out-of-scope, future predictions, unavailable dates, and missing PII customer data BEFORE general keywords.
-  if (
-    /cuaca|saham|gaji|pajak pribadi|berita|resep|kurs dollar|crypto/.test(q) ||
-    /prediksi|proyeksi|ramalan|forecast|tahun depan|bulan depan|minggu depan|angka(?:nya)?\s+(?:yang\s+)?pasti/.test(q) ||
-    /tidak tersedia|di luar dataset|tidak ada (?:dalam|di) data|tanggal yang tidak/.test(q) ||
-    /pelanggan.*terbesar|customer.*terbesar|siapa pelanggan|pengeluaran terbesar/.test(q)
-  ) {
-    return 'insufficient';
+
+  let matched: (typeof GREETING_PATTERNS)[number] | null = null;
+  let remainder = q;
+
+  for (const entry of GREETING_PATTERNS) {
+    entry.re.lastIndex = 0;
+    if (entry.re.test(q)) {
+      if (!matched) {
+        matched = entry;
+      }
+      entry.re.lastIndex = 0;
+      remainder = remainder.replace(entry.re, ' ');
+    }
   }
-  // Priority 2: Sales & Profit ranking differentiation before broad business summary.
-  if (
-    /terlaris|laku|top|kategori|lambat|slow|tidak bergerak|pola|pembayaran|kontribusi penjualan|penjualan terbesar|produk terbesar|berkontribusi/.test(q)
-  ) {
-    return 'sales';
+
+  if (!matched) {
+    return null;
   }
-  if (/margin|laba|untung|profit|hpp|cogs|rugi|menurun|turun|write-off/.test(q)) {
-    return 'profit';
+
+  const cleanedRemainder = remainder
+    .replace(/[!?,.;:()[\]{}"'~`*_]+/g, ' ')
+    .replace(/\b(?:ya+|dong|deh|nih|sih|lah|min|kak|bro|sis|gan|semua|ai|bot|copilot|asisten|assistant|lajustok|juga|sekali|banyak)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Jika sisa kalimat kosong, maka pesan adalah sapaan/ucapan murni tanpa pertanyaan bisnis.
+  return {
+    isPureGreeting: cleanedRemainder.length === 0,
+    kind: matched.kind,
+    prefix: matched.prefix,
+    fullReply: matched.fullReply,
+  };
+}
+
+export function detectBiIntents(rawQuery: string): readonly BiIntent[] {
+  const greeting = detectGreeting(rawQuery);
+  if (greeting?.isPureGreeting) {
+    return ['greeting'];
   }
-  // Priority 3: Expiry / FEFO mechanism & Inventory synonyms.
-  if (
-    /kedaluwarsa|expired|kadaluarsa|exp\b|fefo|karantina|basi|rusak|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas)|bagaimana.*batch|aturan.*batch|pemilihan batch/.test(q)
-  ) {
-    return 'expiry';
+  const q = normalizeQueryText(rawQuery);
+  if (!q || isInsufficientQuery(q)) {
+    return ['insufficient'];
   }
-  if (
-    /restock|stok (?:paling )?rendah|stok kritis|stok terendah|stockout|kehabisan stok|hampir habis|menipis|habis|reorder|rop|overstock|stok berlebih|perputaran|beli lagi|po\b/.test(q)
-  ) {
-    return 'inventory';
-  }
-  if (
-    /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|masalah utama|fokus utama|area perbaikan|evaluasi operasional/.test(q)
-  ) {
-    return 'recommendations';
-  }
-  if (/omzet|penjualan|performa|ringkasan|tren|bulan ini|minggu ini|pendapatan|revenue/.test(q)) {
-    return 'business';
-  }
-  return 'insufficient';
+  const intents: BiIntent[] = [];
+  if (EXPIRY_RE.test(q)) intents.push('expiry');
+  if (SALES_RE.test(q)) intents.push('sales');
+  if (PROFIT_RE.test(q)) intents.push('profit');
+  if (INVENTORY_RE.test(q)) intents.push('inventory');
+  if (RECOMMENDATIONS_RE.test(q)) intents.push('recommendations');
+  if (BUSINESS_RE.test(q)) intents.push('business');
+  return intents.length > 0 ? intents : ['insufficient'];
+}
+
+export function classifyBiIntent(rawQuery: string): BiIntent {
+  return detectBiIntents(rawQuery)[0] ?? 'insufficient';
 }
 
 function fmtPct(val: number): string {
@@ -184,10 +302,15 @@ export function buildStructuredPromptContext(
           })),
         }
       : {}),
+    ...(options.canViewCogs
+      ? { totalInventoryValue: snapshot.inventory.totalInventoryValue }
+      : {}),
     lowStockCount: snapshot.inventory.lowStockItems.length,
     lowStockTop: snapshot.inventory.lowStockItems.slice(0, 5).map((i) => ({
       sku: i.sku,
+      name: i.name,
       available: i.availableStock,
+      baseUnit: i.baseUnit,
       rop: i.reorderPoint,
     })),
     overstockCount: snapshot.inventory.overstockItems.length,
@@ -270,6 +393,7 @@ export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number>
   add(snapshot.business.peakDay?.revenue);
   add(snapshot.inventory.totalActiveSku);
   add(snapshot.inventory.totalAvailableUnits);
+  add(snapshot.inventory.totalInventoryValue);
   add(snapshot.inventory.lowStockItems.length);
   add(snapshot.inventory.overstockItems.length);
   add(snapshot.inventory.totalRestockEstimate);
@@ -284,6 +408,7 @@ export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number>
   add(snapshot.expiry.expiringSoonBatches.length);
   add(snapshot.expiry.totalExpiredLossRisk);
   add(snapshot.expiry.totalExpiringSoonRisk);
+  add(snapshot.expiry.totalExpiredLossRisk + snapshot.expiry.totalExpiringSoonRisk);
   for (const b of [...snapshot.expiry.expiredBatches, ...snapshot.expiry.expiringSoonBatches]) {
     add(b.remainingBaseQty);
     add(b.daysLeft);
@@ -343,12 +468,18 @@ export function findUnverifiedNumbers(
 function finalizeResponse(
   base: Omit<BiResponse, 'answer' | 'dataPeriod' | 'supportingMetrics' | 'recommendations'>,
   recommendations: readonly string[] = [],
+  greetingPrefix?: string,
 ): BiResponse {
+  const summary =
+    greetingPrefix && base.intent !== 'greeting' && !base.summary.startsWith(greetingPrefix)
+      ? `${greetingPrefix} ${base.summary}`
+      : base.summary;
   return {
     ...base,
+    summary,
     dataPeriod: base.periodLabel,
     supportingMetrics: base.metrics,
-    answer: `${base.headline}\n${base.summary}`,
+    answer: `${base.headline}\n${summary}`,
     recommendations,
   };
 }
@@ -359,7 +490,11 @@ function buildLocalResponse(
   options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'>,
   fallbackReason?: string,
 ): BiResponse {
-  const intent = classifyBiIntent(query);
+  const greeting = detectGreeting(query);
+  const greetingPrefix = greeting && !greeting.isPureGreeting ? greeting.prefix : undefined;
+  const detectedIntents = detectBiIntents(query);
+  const intent = detectedIntents[0] ?? 'insufficient';
+  const qNormalized = normalizeQueryText(query);
   const periodLabel = `${snapshot.periodDays} hari (${formatDateID(snapshot.business.startDate)} – ${formatDateID(snapshot.business.endDate)})`;
   const sourceLabel = `Data Aktual LAJUSTOK · ${snapshot.inventory.totalActiveSku} SKU aktif · read-only`;
   const engineLabel = 'Local Analytics (Rule-Based)';
@@ -376,6 +511,144 @@ function buildLocalResponse(
     generatedAt: new Date().toISOString(),
     ...(fallbackReason ? { fallbackReason } : {}),
   };
+
+  if (intent === 'greeting' && greeting) {
+    return finalizeResponse({
+      ...base,
+      headline: greeting.fullReply,
+      summary: 'Saya dapat membantu mengecek omzet, laba kotor, stok menipis, batch kedaluwarsa, serta ringkasan operasional tanpa mengubah data.',
+      periodLabel: 'Percakapan umum',
+      sourceLabel: 'BI Copilot LAJUSTOK · respons lokal langsung',
+      metrics: [],
+      items: [],
+      notes: [],
+    });
+  }
+
+  // Multi-intent synthesis when query explicitly asks across multiple distinct domains
+  // (e.g., omzet + produk terlaris + stok menipis).
+  const isGenuineMultiIntent =
+    detectedIntents.length >= 2 &&
+    /\bdan\b|\+|\bserta\b/.test(qNormalized) &&
+    !(detectedIntents.length === 2 && detectedIntents.includes('expiry') && detectedIntents.includes('profit') && /hampir|kedaluwarsa|basi|exp\b/.test(qNormalized) && /kerugian|risiko/.test(qNormalized)) &&
+    !(detectedIntents.length === 2 && detectedIntents.includes('expiry') && detectedIntents.includes('sales') && /hampir|kedaluwarsa|basi|exp\b/.test(qNormalized) && /tidak\s+terjual|belum\s+terjual/.test(qNormalized)) &&
+    !(detectedIntents.length === 2 && detectedIntents.includes('sales') && detectedIntents.includes('business')) &&
+    !(detectedIntents.length === 2 && detectedIntents.includes('profit') && detectedIntents.includes('business')) &&
+    !(detectedIntents.length === 2 && detectedIntents.includes('expiry') && detectedIntents.includes('inventory')) &&
+    !(detectedIntents.length === 2 && detectedIntents.includes('recommendations') && detectedIntents.includes('inventory'));
+
+  if (isGenuineMultiIntent) {
+    const sections: string[] = [];
+    const metrics: BiMetricChip[] = [];
+    const items: BiInsightItem[] = [];
+    const notes: string[] = [];
+    let restrictedSeen = false;
+
+    const addMetricOnce = (chip: BiMetricChip) => {
+      if (!metrics.some((m) => m.label === chip.label)) {
+        metrics.push(chip);
+      }
+    };
+
+    for (const partIntent of detectedIntents.slice(0, 3)) {
+      if (partIntent === 'business') {
+        if (!options.canViewFinancials) {
+          restrictedSeen = true;
+          sections.push('Ringkasan omzet dibatasi pada peran saat ini.');
+        } else if (!snapshot.hasTransactionsInPeriod) {
+          sections.push(`Belum ada transaksi pada rentang ${snapshot.periodDays} hari (omzet Rp0).`);
+          addMetricOnce({ label: `Omzet (${snapshot.periodDays} hr)`, value: 'Rp0', tone: 'neutral' });
+        } else {
+          const b = snapshot.business;
+          sections.push(
+            `Omzet ${snapshot.periodDays} hari: ${formatRupiah(b.revenue)} (${formatInteger(b.transactionCount)} transaksi).`,
+          );
+          addMetricOnce({ label: `Omzet (${snapshot.periodDays} hr)`, value: formatRupiah(b.revenue), tone: 'brand' });
+        }
+      } else if (partIntent === 'sales') {
+        const top = snapshot.sales.topProducts[0];
+        if (!snapshot.hasTransactionsInPeriod || !top) {
+          sections.push('Belum ada data produk terlaris pada periode aktif.');
+        } else {
+          sections.push(
+            `Produk terlaris: ${top.name} (${formatInteger(top.qtySold)} ${top.baseUnit}${options.canViewFinancials ? `, ${formatRupiah(top.netRevenue)}` : ''}).`,
+          );
+          items.push({
+            title: `Terlaris: ${top.name}`,
+            detail: `Terjual ${formatInteger(top.qtySold)} ${top.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(top.netRevenue)}` : ''}.`,
+            badge: options.canViewCogs && top.marginPct !== null ? `Margin ${fmtPct(top.marginPct)}` : `${formatInteger(top.qtySold)} ${top.baseUnit}`,
+            tone: 'success',
+          });
+        }
+      } else if (partIntent === 'inventory') {
+        const low = snapshot.inventory.lowStockItems;
+        const wantsInvValue = /nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan/.test(qNormalized);
+        if (wantsInvValue) {
+          if (!options.canViewCogs) {
+            restrictedSeen = true;
+            sections.push('Nilai nominal persediaan (HPP) dibatasi pada peran saat ini.');
+          } else {
+            const valLabel = formatRupiah(snapshot.inventory.totalInventoryValue);
+            sections.push(
+              `Nilai persediaan layak jual: ${valLabel} (${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif).`,
+            );
+            addMetricOnce({ label: 'Nilai Persediaan', value: valLabel, tone: 'brand' });
+          }
+        } else if (low.length > 0) {
+          const skuList = low.slice(0, 3).map((i) => i.sku).join(', ');
+          sections.push(
+            `Stok menipis: ${formatInteger(low.length)} SKU (${skuList}) · estimasi PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)}.`,
+          );
+          addMetricOnce({ label: 'Stok Rendah', value: formatInteger(low.length), tone: 'danger' });
+          for (const item of low.slice(0, 3)) {
+            items.push({
+              title: `${item.sku} — ${item.name}`,
+              detail: `Tersedia ${formatInteger(item.availableStock)} ${item.baseUnit} (ROP ${formatInteger(item.reorderPoint)}).`,
+              badge: 'Restock',
+              tone: 'danger',
+            });
+          }
+        } else {
+          sections.push('Seluruh SKU aktif berada di atas batas reorder point.');
+          addMetricOnce({ label: 'Stok Rendah', value: '0', tone: 'success' });
+        }
+      } else if (partIntent === 'profit') {
+        if (!options.canViewCogs) {
+          restrictedSeen = true;
+          sections.push('Rincian laba kotor & HPP dibatasi pada peran saat ini.');
+        } else {
+          const b = snapshot.business;
+          sections.push(
+            `Laba kotor: ${formatRupiah(b.grossProfit)} (margin ${fmtPct(b.marginPct)}).`,
+          );
+          addMetricOnce({ label: 'Laba Kotor', value: formatRupiah(b.grossProfit), tone: b.grossProfit >= 0 ? 'success' : 'danger' });
+        }
+      } else if (partIntent === 'expiry') {
+        const exp = snapshot.expiry.expiredBatches.length;
+        const soon = snapshot.expiry.expiringSoonBatches.length;
+        sections.push(`${formatInteger(exp)} batch kedaluwarsa & ${formatInteger(soon)} batch ≤ 30 hari.`);
+        addMetricOnce({ label: 'Kedaluwarsa', value: formatInteger(exp), tone: exp > 0 ? 'danger' : 'success' });
+      }
+    }
+
+    if (restrictedSeen) {
+      notes.push('Sebagian metrik finansial disembunyikan mengikuti izin peran aktif (RBAC simulasi).');
+    }
+    notes.push('Jawaban gabungan multi-topik diturunkan langsung dari data aktual LAJUSTOK.');
+
+    return finalizeResponse(
+      {
+        ...base,
+        headline: `Ringkasan multi-topik (${detectedIntents.slice(0, 3).length} metrik utama)`,
+        summary: sections.join(' '),
+        metrics: metrics.slice(0, 4),
+        items: items.slice(0, 6),
+        notes,
+      },
+      [],
+      greetingPrefix,
+    );
+  }
 
   if ((intent === 'profit' && !options.canViewCogs) || (intent === 'business' && !options.canViewFinancials)) {
     return finalizeResponse({
@@ -430,15 +703,34 @@ function buildLocalResponse(
     }
 
     const b = snapshot.business;
+    const isPaymentQuery = /pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/.test(qNormalized);
+    const isAovQuery = /per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|per struk/.test(qNormalized);
+    const paymentMixText =
+      snapshot.sales.paymentMix.length > 0
+        ? `Komposisi pembayaran: ${snapshot.sales.paymentMix
+            .map(
+              (pm) =>
+                `${pm.method} ${Math.round((pm.count / Math.max(b.transactionCount, 1)) * 100)}% (${formatInteger(pm.count)})`,
+            )
+            .join(', ')}.`
+        : '';
     const peakText = b.peakDay
       ? `Puncak penjualan terjadi pada ${formatDateID(b.peakDay.date)} (${formatRupiah(b.peakDay.revenue)}).`
       : 'Belum ada puncak penjualan teridentifikasi.';
     return finalizeResponse({
       ...base,
-      headline: `Omzet ${snapshot.periodDays} hari: ${formatRupiah(b.revenue)} (${formatInteger(b.transactionCount)} transaksi)`,
-      summary: options.canViewCogs
-        ? `Laba kotor bersih tercatat ${formatRupiah(b.grossProfit)} dengan margin ${fmtPct(b.marginPct)}. Rata-rata nilai transaksi ${formatRupiah(b.avgOrderValue)}. ${peakText}`
-        : `Rata-rata nilai transaksi ${formatRupiah(b.avgOrderValue)}. ${peakText}`,
+      headline: isPaymentQuery && snapshot.sales.paymentMix[0]
+        ? `Metode pembayaran terbanyak: ${snapshot.sales.paymentMix[0].method} (${Math.round((snapshot.sales.paymentMix[0].count / Math.max(b.transactionCount, 1)) * 100)}%)`
+        : isAovQuery
+          ? `Rata-rata nilai transaksi: ${formatRupiah(b.avgOrderValue)}`
+          : `Omzet ${snapshot.periodDays} hari: ${formatRupiah(b.revenue)} (${formatInteger(b.transactionCount)} transaksi)`,
+      summary: isPaymentQuery && paymentMixText
+        ? `${paymentMixText} Total ${formatInteger(b.transactionCount)} transaksi (${formatRupiah(b.revenue)}).`
+        : isAovQuery
+          ? `Dihitung dari total omzet ${formatRupiah(b.revenue)} dibagi ${formatInteger(b.transactionCount)} transaksi selama ${snapshot.periodDays} hari.`
+          : options.canViewCogs
+            ? `Laba kotor bersih tercatat ${formatRupiah(b.grossProfit)} dengan margin ${fmtPct(b.marginPct)}. Rata-rata nilai transaksi ${formatRupiah(b.avgOrderValue)}. ${peakText}`
+            : `Rata-rata nilai transaksi ${formatRupiah(b.avgOrderValue)}. ${peakText}`,
       metrics: [
         { label: `Omzet (${snapshot.periodDays} hr)`, value: formatRupiah(b.revenue), tone: 'brand' },
         ...(options.canViewCogs
@@ -460,26 +752,60 @@ function buildLocalResponse(
           ? `Periode pembanding (${formatDateID(b.prevStartDate)} – ${formatDateID(b.prevEndDate)}) memiliki omzet Rp0 sehingga persentase pertumbuhan tidak dihitung.`
           : `Pembanding: ${formatRupiah(b.prevRevenue)} (${formatInteger(b.prevTransactionCount)} transaksi) pada ${formatDateID(b.prevStartDate)} – ${formatDateID(b.prevEndDate)}.`,
       ],
-    });
+    }, [], greetingPrefix);
   }
 
   if (intent === 'inventory') {
     const low = snapshot.inventory.lowStockItems;
     const over = snapshot.inventory.overstockItems;
+    const isValueQuery = /nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan/.test(qNormalized);
+    const isOverstockQuery =
+      /(overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk)/.test(qNormalized) &&
+      !/(restock|menipis|rendah|batas aman|batas minimum|pesan ulang|order ulang|habis)/.test(qNormalized);
+
+    if (isValueQuery && !options.canViewCogs) {
+      return finalizeResponse({
+        ...base,
+        headline: 'Akses nilai persediaan (HPP) dibatasi pada peran saat ini',
+        summary: `Saat ini tersedia ${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif (${formatInteger(low.length)} SKU perlu restock). Beralih ke peran Pemilik untuk melihat nilai nominal persediaan berbasis HPP.`,
+        metrics: [
+          { label: 'SKU Aktif', value: formatInteger(snapshot.inventory.totalActiveSku), tone: 'neutral' },
+          { label: 'Unit Layak Jual', value: formatInteger(snapshot.inventory.totalAvailableUnits), tone: 'brand' },
+          { label: 'Stok Rendah', value: formatInteger(low.length), tone: low.length > 0 ? 'warning' : 'success' },
+        ],
+        items: [],
+        notes: ['Nilai nominal persediaan dihitung dari HPP batch sehingga dibatasi oleh RBAC simulasi.'],
+      }, [], greetingPrefix);
+    }
+
+    const invValLabel = formatRupiah(snapshot.inventory.totalInventoryValue);
     return finalizeResponse({
       ...base,
-      headline:
-        low.length > 0
-          ? `${formatInteger(low.length)} SKU perlu segera direstock`
-          : 'Seluruh SKU aktif berada di atas batas reorder point',
-      summary:
-        low.length > 0
-          ? `Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum dengan estimasi total PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)} dari ${formatInteger(snapshot.inventory.suggestedPoSupplierCount)} pemasok.`
-          : `Total ${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif.`,
+      headline: isValueQuery
+        ? `Total nilai persediaan layak jual: ${invValLabel}`
+        : isOverstockQuery
+          ? over.length > 0
+            ? `${formatInteger(over.length)} SKU mengalami stok berlebih`
+            : 'Tidak ada stok berlebih (0 SKU overstock)'
+          : low.length > 0
+            ? `${formatInteger(low.length)} SKU perlu segera direstock`
+            : 'Seluruh SKU aktif berada di atas batas reorder point',
+      summary: isValueQuery
+        ? `Tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif (${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual). Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum dengan estimasi total PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)}.`
+        : isOverstockQuery
+          ? over.length > 0
+            ? `Ditemukan ${formatInteger(over.length)} SKU melebihi ambang target persediaan. Pertimbangkan menahan pembelian baru sementara waktu.`
+            : `Seluruh ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif berada dalam batas target persediaan (0 overstock).`
+          : low.length > 0
+            ? `Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum dengan estimasi total PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)} dari ${formatInteger(snapshot.inventory.suggestedPoSupplierCount)} pemasok.${options.canViewCogs ? ` Total nilai persediaan layak jual saat ini ${invValLabel}.` : ''}`
+            : `Total ${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif.${options.canViewCogs ? ` Nilai persediaan ${invValLabel}.` : ''}`,
       metrics: [
+        ...(options.canViewCogs
+          ? [{ label: 'Nilai Persediaan', value: invValLabel, tone: 'brand' as const }]
+          : []),
         { label: 'Stok Rendah', value: formatInteger(low.length), tone: low.length > 0 ? 'danger' : 'success' },
         { label: 'Stok Berlebih', value: formatInteger(over.length), tone: over.length > 0 ? 'warning' : 'neutral' },
-        { label: 'Estimasi PO', value: formatRupiah(snapshot.inventory.totalRestockEstimate), tone: 'brand' },
+        { label: 'Estimasi PO', value: formatRupiah(snapshot.inventory.totalRestockEstimate), tone: options.canViewCogs ? 'neutral' : 'brand' },
       ],
       items: [
         ...low.slice(0, 5).map((item) => ({
@@ -496,7 +822,7 @@ function buildLocalResponse(
         })),
       ],
       notes: ['Copilot bersifat read-only. Gunakan tombol Buat Draf PO pada Dashboard untuk menindaklanjuti restock.'],
-    });
+    }, [], greetingPrefix);
   }
 
   if (intent === 'expiry') {
@@ -556,31 +882,49 @@ function buildLocalResponse(
       });
     }
 
+    const isSlowQuery =
+      /(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|0\s+terjual|lambat|\bslow\b|tidak bergerak/.test(qNormalized);
+    const slowFirst = snapshot.sales.slowProducts;
     return finalizeResponse({
       ...base,
-      headline: `Produk terlaris: ${snapshot.sales.topProducts[0]?.name ?? '—'}`,
-      summary: `Analisis ${snapshot.periodDays} hari mencakup ${formatInteger(snapshot.sales.topProducts.length)} produk aktif teratas dan ${formatInteger(snapshot.sales.slowProducts.length)} SKU tanpa pergerakan.`,
+      headline: isSlowQuery
+        ? slowFirst.length > 0
+          ? `${formatInteger(slowFirst.length)} SKU belum terjual: ${slowFirst[0]!.name}`
+          : `Seluruh SKU aktif mencatat penjualan dalam ${snapshot.periodDays} hari`
+        : `Produk terlaris: ${snapshot.sales.topProducts[0]?.name ?? '—'}`,
+      summary: isSlowQuery
+        ? slowFirst.length > 0
+          ? `Terdapat ${formatInteger(slowFirst.length)} SKU tanpa pergerakan penjualan selama ${snapshot.periodDays} hari terakhir: ${slowFirst.map((p) => `${p.name} (${p.sku})`).join(', ')}.`
+          : `Tidak ada SKU tanpa pergerakan pada periode ${snapshot.periodDays} hari.`
+        : `Analisis ${snapshot.periodDays} hari mencakup ${formatInteger(snapshot.sales.topProducts.length)} produk aktif teratas dan ${formatInteger(slowFirst.length)} SKU tanpa pergerakan.`,
       metrics: [
         { label: 'Transaksi', value: formatInteger(snapshot.business.transactionCount), tone: 'brand' },
         { label: 'Kategori Aktif', value: formatInteger(snapshot.sales.categoryBreakdown.length), tone: 'neutral' },
-        { label: 'Slow Mover', value: formatInteger(snapshot.sales.slowProducts.length), tone: snapshot.sales.slowProducts.length > 0 ? 'warning' : 'success' },
+        { label: 'Slow Mover', value: formatInteger(slowFirst.length), tone: slowFirst.length > 0 ? 'warning' : 'success' },
       ],
-      items: [
-        ...snapshot.sales.topProducts.slice(0, 4).map((p, idx) => ({
-          title: `#${idx + 1} ${p.name}`,
-          detail: `Terjual ${formatInteger(p.qtySold)} ${p.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(p.netRevenue)}` : ''}.`,
-          badge: options.canViewCogs && p.marginPct !== null ? `Margin ${fmtPct(p.marginPct)}` : `${formatInteger(p.qtySold)} ${p.baseUnit}`,
-          tone: 'success' as const,
-        })),
-        ...snapshot.sales.slowProducts.slice(0, 2).map((p) => ({
-          title: `Kurang laku: ${p.name}`,
-          detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir.`,
-          badge: '0 terjual',
-          tone: 'warning' as const,
-        })),
-      ],
+      items: isSlowQuery
+        ? slowFirst.slice(0, 5).map((p) => ({
+            title: `${p.sku} — ${p.name}`,
+            detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir.`,
+            badge: '0 terjual',
+            tone: 'warning' as const,
+          }))
+        : [
+            ...snapshot.sales.topProducts.slice(0, 4).map((p, idx) => ({
+              title: `#${idx + 1} ${p.name}`,
+              detail: `Terjual ${formatInteger(p.qtySold)} ${p.baseUnit}${options.canViewFinancials ? ` · omzet bersih ${formatRupiah(p.netRevenue)}` : ''}.`,
+              badge: options.canViewCogs && p.marginPct !== null ? `Margin ${fmtPct(p.marginPct)}` : `${formatInteger(p.qtySold)} ${p.baseUnit}`,
+              tone: 'success' as const,
+            })),
+            ...slowFirst.slice(0, 2).map((p) => ({
+              title: `Kurang laku: ${p.name}`,
+              detail: `0 ${p.baseUnit} terjual selama ${snapshot.periodDays} hari terakhir.`,
+              badge: '0 terjual',
+              tone: 'warning' as const,
+            })),
+          ],
       notes: ['Perhitungan omzet bersih telah memperhitungkan prorata diskon transaksi dan retur.'],
-    });
+    }, [], greetingPrefix);
   }
 
   if (intent === 'profit') {
@@ -603,16 +947,20 @@ function buildLocalResponse(
     const qLower = query.toLowerCase();
     const isDropQuery = /menurun|turun|mengapa/.test(qLower);
     const isTopProfitQuery =
-      /terbesar|tertinggi|terbanyak|paling menguntungkan|kontribusi laba|kontribusi profit/.test(
+      /(?:terbesar|tertinggi|terbanyak|paling besar|paling tinggi|paling menguntungkan|kontribusi laba|kontribusi profit)/.test(
         qLower,
-      ) && !/terendah|kecil|perlu diperhatikan/.test(qLower);
+      ) && !/terendah|kecil|tipis|perlu diperhatikan/.test(qLower);
     const topProfitList = snapshot.sales.topProducts
       .toSorted((a, b) => b.grossProfit - a.grossProfit)
       .slice(0, 4);
+    const hppRatioPct =
+      snapshot.business.revenue > 0
+        ? (snapshot.profit.totalCogsInPeriod / snapshot.business.revenue) * 100
+        : 0;
     const dropSummary =
       isDropQuery && snapshot.business.prevGrossProfit === 0
         ? 'Tidak ada data laba kotor pada periode pembanding sehingga belum cukup bukti untuk menyimpulkan penurunan laba kotor dibanding periode sebelumnya.'
-        : `Rumus: Laba Kotor = Omzet Bersih (${formatRupiah(snapshot.business.revenue)}) − HPP Batch FEFO (${formatRupiah(snapshot.profit.totalCogsInPeriod)}) = ${formatRupiah(snapshot.business.grossProfit)} (margin ${fmtPct(snapshot.business.marginPct)}). Laba bersih tidak ditampilkan karena biaya operasional tidak tersedia dalam dataset.`;
+        : `Rumus: Laba Kotor = Omzet Bersih (${formatRupiah(snapshot.business.revenue)}) − HPP Batch FEFO (${formatRupiah(snapshot.profit.totalCogsInPeriod)}) = ${formatRupiah(snapshot.business.grossProfit)} · Gross Profit Margin ${fmtPct(snapshot.business.marginPct)} · Rasio HPP ${fmtPct(hppRatioPct)}. Laba bersih tidak ditampilkan karena biaya operasional tidak tersedia dalam dataset.`;
 
     const displayList = isTopProfitQuery ? topProfitList : lowest.slice(0, 4);
 
@@ -685,6 +1033,10 @@ export async function queryBiCopilot(
   options: BiQueryOptions,
 ): Promise<BiResponse> {
   const snapshot = buildBiContextSnapshot(state, periodDays);
+  // Sapaan/percakapan murni dijawab lokal secara instan tanpa memanggil proxy Gemini
+  if (detectGreeting(query)?.isPureGreeting) {
+    return buildLocalResponse(snapshot, query, options);
+  }
   const proxyUrl = options.proxyUrl ?? readBiProxyUrl();
 
   if (proxyUrl) {
