@@ -1,7 +1,7 @@
 {
-  "name": "LAJUSTOK — Manajemen Bisnis & Persediaan FEFO",
+  "name": "LAJUSTOK — Sistem Manajemen Inventori dan Operasional UKM",
   "short_name": "LAJUSTOK",
-  "description": "Sistem manajemen bisnis, inventori FEFO multi-satuan, POS anti-overselling, dan kartu stok permanen untuk operasional UKM.",
+  "description": "Kelola persediaan, pembelian, penjualan, kedaluwarsa stok dengan FEFO, kasir, dan laporan bisnis untuk usaha ritel dan distributor UKM.",
   "lang": "id",
   "start_url": "/",
   "display": "standalone",
