@@ -117,13 +117,21 @@ function CartLineItem({
       ) : null}
       {preview ? (
         <div className="rounded-xl border border-[#DDD6FE] bg-[#F8F5FF] p-2.5 text-xs text-[#5B5B73]">
-          <p className="mb-1 flex flex-wrap items-center gap-2 font-bold text-sidebar">
-            Alokasi FEFO · {formatInteger(preview.baseQty)} {product.baseUnit}
-            {preview.allocations.length > 1 ? <Badge tone="brand">Split-batch</Badge> : null}
+          <p className="mb-1 flex flex-wrap items-center justify-between gap-2 font-bold text-sidebar">
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              Alokasi FEFO · {formatInteger(preview.baseQty)} {product.baseUnit}
+              {preview.allocations.length > 1 ? <Badge tone="brand">Split-batch</Badge> : null}
+            </span>
+            {canViewCogs && preview.lineRevenue - preview.lineDiscount > 0 ? (
+              <span className={`tabular-nums text-[11px] font-bold ${isNegativeMargin ? 'text-[#B54708]' : 'text-mint-ink'}`}>
+                Margin {(((preview.lineRevenue - preview.lineDiscount - preview.lineCogs) / (preview.lineRevenue - preview.lineDiscount)) * 100).toFixed(1).replace('.', ',')}%
+              </span>
+            ) : null}
           </p>
           <ul className="flex flex-col gap-0.5">
-            {preview.allocations.map((allocation) => (
+            {preview.allocations.map((allocation, idx) => (
               <li key={allocation.batchId}>
+                <span className="mr-1 font-bold text-sidebar">#{idx + 1}</span>
                 <strong className="text-ink">{allocation.batchCode}</strong> · exp{' '}
                 {formatDateID(allocation.expiryDate)} ·{' '}
                 <span className="font-semibold text-ink">
@@ -133,6 +141,9 @@ function CartLineItem({
               </li>
             ))}
           </ul>
+          <p className="mt-1 text-[11px] text-[#5B5B73]">
+            Dipilih otomatis berdasarkan tanggal kedaluwarsa paling dekat.
+          </p>
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -290,7 +301,7 @@ export function CartPanel({
             <button
               type="button"
               onClick={() => cartApi.setCashReceived(String(preview.totalRevenue))}
-              className="cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
+              className="min-h-9 cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-3 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
             >
               Uang pas
             </button>
@@ -299,7 +310,7 @@ export function CartPanel({
               onClick={() =>
                 cartApi.setCashReceived(String(Math.ceil(preview.totalRevenue / 50_000) * 50_000))
               }
-              className="cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
+              className="min-h-9 cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-3 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
             >
               Bulatkan 50rb
             </button>
@@ -308,7 +319,7 @@ export function CartPanel({
               onClick={() =>
                 cartApi.setCashReceived(String(Math.ceil(preview.totalRevenue / 100_000) * 100_000))
               }
-              className="cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
+              className="min-h-9 cursor-pointer rounded-lg border border-[#D8D6E6] bg-white px-3 text-xs font-semibold text-ink transition-colors hover:border-sidebar hover:bg-[#F4F3F9]"
             >
               Bulatkan 100rb
             </button>
@@ -344,7 +355,13 @@ export function CartPanel({
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-[#5B5B73]">
               <dt>Perkiraan HPP (FEFO) · laba kotor</dt>
               <dd className={`text-right ${preview?.ok && preview.grossProfit < 0 ? 'font-bold text-[#B54708]' : 'font-semibold text-ink'}`}>
-                {preview?.ok ? `${formatRupiah(preview.totalCogs)} · ${formatRupiah(preview.grossProfit)}` : '—'}
+                {preview?.ok
+                  ? `${formatRupiah(preview.totalCogs)} · ${formatRupiah(preview.grossProfit)}${
+                      preview.totalRevenue > 0
+                        ? ` (${((preview.grossProfit / preview.totalRevenue) * 100).toFixed(1).replace('.', ',')}%)`
+                        : ''
+                    }`
+                  : '—'}
               </dd>
             </div>
             {preview?.ok && preview.grossProfit < 0 ? (
