@@ -795,17 +795,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </button>
                 ) : null}
 
-                <button
-                  type="button"
-                  onClick={() => setCopilotOpen(true)}
-                  aria-label="Buka BI Copilot"
-                  title="BI Copilot — Analisis Bisnis Read-Only"
-                  className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#FED7AA] bg-accent-soft px-2.5 text-xs font-bold text-[#B54708] shadow-[0_1px_2px_rgb(23_20_50/0.04)] transition-colors hover:border-accent hover:bg-[#FFE9D6] sm:h-10 sm:px-3"
-                >
-                  <Sparkles aria-hidden="true" className="size-4 text-accent-accessible" />
-                  <span className="hidden sm:inline">BI Copilot</span>
-                </button>
-
                 {/* Notification Bell */}
                 <div ref={notifRef} className="relative">
                   <button
@@ -1199,6 +1188,25 @@ export function AppShell({ children }: { children: ReactNode }) {
           <ExecutiveSummaryModal open={summaryOpen} onClose={() => setSummaryOpen(false)} />
         </Suspense>
       ) : null}
+
+      {/* Floating BI Copilot Assistant — tersedia di seluruh halaman */}
+      <button
+        type="button"
+        onClick={() => setCopilotOpen((prev) => !prev)}
+        aria-label={copilotOpen ? 'Tutup BI Copilot' : 'Buka BI Copilot'}
+        aria-expanded={copilotOpen}
+        aria-haspopup="dialog"
+        title="Tanya BI Copilot"
+        className={`no-print fixed right-4 z-40 inline-flex size-14.5 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-sidebar text-accent shadow-[0_12px_32px_-8px_rgb(23_20_50/0.45)] ring-2 ring-accent/25 transition-[transform,background-color,box-shadow] duration-150 hover:scale-105 hover:bg-[#2B265C] hover:shadow-[0_16px_36px_-8px_rgb(23_20_50/0.55)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:bottom-6 md:right-6 ${
+          view === 'kasir' ? 'bottom-36 lg:bottom-6' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+        }`}
+      >
+        {copilotOpen ? (
+          <X aria-hidden="true" className="size-6 text-white" />
+        ) : (
+          <Sparkles aria-hidden="true" className="size-6 text-accent" />
+        )}
+      </button>
 
       {copilotOpen ? (
         <Suspense fallback={null}>

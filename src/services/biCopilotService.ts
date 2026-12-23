@@ -88,22 +88,38 @@ export function classifyBiIntent(rawQuery: string): BiIntent {
   if (!q) {
     return 'insufficient';
   }
-  if (/cuaca|saham|gaji|pajak pribadi|berita|resep|prediksi 5 tahun|kurs dollar|crypto/.test(q)) {
+  // Priority 1: Guard out-of-scope, future predictions, unavailable dates, and missing PII customer data BEFORE general keywords.
+  if (
+    /cuaca|saham|gaji|pajak pribadi|berita|resep|kurs dollar|crypto/.test(q) ||
+    /prediksi|proyeksi|ramalan|forecast|tahun depan|bulan depan|minggu depan|angka(?:nya)?\s+(?:yang\s+)?pasti/.test(q) ||
+    /tidak tersedia|di luar dataset|tidak ada (?:dalam|di) data|tanggal yang tidak/.test(q) ||
+    /pelanggan.*terbesar|customer.*terbesar|siapa pelanggan|pengeluaran terbesar/.test(q)
+  ) {
     return 'insufficient';
   }
-  if (/kedaluwarsa|expired|kadaluarsa|exp\b|fefo|karantina|basi|rusak/.test(q)) {
-    return 'expiry';
-  }
-  if (/restock|stok rendah|menipis|habis|reorder|rop|overstock|stok berlebih|perputaran|beli lagi|po\b/.test(q)) {
-    return 'inventory';
+  // Priority 2: Sales & Profit ranking differentiation before broad business summary.
+  if (
+    /terlaris|laku|top|kategori|lambat|slow|tidak bergerak|pola|pembayaran|kontribusi penjualan|penjualan terbesar|produk terbesar|berkontribusi/.test(q)
+  ) {
+    return 'sales';
   }
   if (/margin|laba|untung|profit|hpp|cogs|rugi|menurun|turun|write-off/.test(q)) {
     return 'profit';
   }
-  if (/terlaris|laku|top|kategori|lambat|slow|tidak bergerak|pola|pembayaran/.test(q)) {
-    return 'sales';
+  // Priority 3: Expiry / FEFO mechanism & Inventory synonyms.
+  if (
+    /kedaluwarsa|expired|kadaluarsa|exp\b|fefo|karantina|basi|rusak|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas)|bagaimana.*batch|aturan.*batch|pemilihan batch/.test(q)
+  ) {
+    return 'expiry';
   }
-  if (/rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi/.test(q)) {
+  if (
+    /restock|stok (?:paling )?rendah|stok kritis|stok terendah|stockout|kehabisan stok|hampir habis|menipis|habis|reorder|rop|overstock|stok berlebih|perputaran|beli lagi|po\b/.test(q)
+  ) {
+    return 'inventory';
+  }
+  if (
+    /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|masalah utama|fokus utama|area perbaikan|evaluasi operasional/.test(q)
+  ) {
     return 'recommendations';
   }
   if (/omzet|penjualan|performa|ringkasan|tren|bulan ini|minggu ini|pendapatan|revenue/.test(q)) {
@@ -131,6 +147,12 @@ export function buildStructuredPromptContext(
   query: string,
   options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'>,
 ) {
+  const totalTx = snapshot.business.transactionCount;
+  const rev = snapshot.business.revenue;
+  const cogs = snapshot.profit.totalCogsInPeriod;
+  const hppRatioPct = rev > 0 ? Number(((cogs / rev) * 100).toFixed(2)) : null;
+  const grossProfitMarginPct = rev > 0 ? Number((((rev - cogs) / rev) * 100).toFixed(2)) : null;
+
   return {
     query,
     referenceDate: snapshot.referenceDate,
@@ -144,6 +166,8 @@ export function buildStructuredPromptContext(
             ? {
                 grossProfit: snapshot.business.grossProfit,
                 marginPct: Number(snapshot.business.marginPct.toFixed(2)),
+                grossProfitMarginPct,
+                hppRatioPct,
                 prevGrossProfit: snapshot.business.prevGrossProfit,
               }
             : {}),
@@ -151,11 +175,26 @@ export function buildStructuredPromptContext(
           peakDay: snapshot.business.peakDay,
         }
       : { restricted: true },
+    ...(options.canViewFinancials && snapshot.sales.paymentMix.length > 0
+      ? {
+          paymentMix: snapshot.sales.paymentMix.map((pm) => ({
+            method: pm.method,
+            count: pm.count,
+            pct: totalTx > 0 ? Number(((pm.count / totalTx) * 100).toFixed(1)) : 0,
+          })),
+        }
+      : {}),
     lowStockCount: snapshot.inventory.lowStockItems.length,
     lowStockTop: snapshot.inventory.lowStockItems.slice(0, 5).map((i) => ({
       sku: i.sku,
       available: i.availableStock,
       rop: i.reorderPoint,
+    })),
+    overstockCount: snapshot.inventory.overstockItems.length,
+    slowProducts: snapshot.sales.slowProducts.slice(0, 5).map((p) => ({
+      sku: p.sku,
+      name: p.name,
+      qtySold: p.qtySold,
     })),
     expiredCount: snapshot.expiry.expiredBatches.length,
     expiringSoonTop: snapshot.expiry.expiringSoonBatches.slice(0, 5).map((b) => ({
@@ -192,6 +231,7 @@ export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number>
     if (typeof n === 'number' && Number.isFinite(n)) {
       nums.add(Math.abs(Math.round(n)));
       nums.add(Math.abs(Math.round(n * 10) / 10));
+      nums.add(Math.abs(Math.round(n * 100) / 100));
     }
   };
 
@@ -200,6 +240,29 @@ export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number>
   add(snapshot.business.grossProfit);
   add(snapshot.business.marginPct);
   add(snapshot.business.transactionCount);
+  // Derived ratios (deterministic, division-by-zero guarded, HPP Ratio != Gross Profit Margin)
+  if (snapshot.business.revenue > 0) {
+    const hppRatioPct = (snapshot.profit.totalCogsInPeriod / snapshot.business.revenue) * 100;
+    const grossProfitMarginPct =
+      ((snapshot.business.revenue - snapshot.profit.totalCogsInPeriod) /
+        snapshot.business.revenue) *
+      100;
+    add(hppRatioPct);
+    add(grossProfitMarginPct);
+  }
+  if (snapshot.business.transactionCount > 0) {
+    let cashCount = 0;
+    for (const pm of snapshot.sales.paymentMix) {
+      add(pm.count);
+      add((pm.count / snapshot.business.transactionCount) * 100);
+      if (pm.method.toLowerCase() === 'tunai') {
+        cashCount += pm.count;
+      }
+    }
+    const cashPct = (cashCount / snapshot.business.transactionCount) * 100;
+    add(cashPct);
+    add(100 - cashPct);
+  }
   add(snapshot.business.prevRevenue);
   add(snapshot.business.prevGrossProfit);
   add(snapshot.business.prevTransactionCount);
@@ -440,15 +503,21 @@ function buildLocalResponse(
     const exp = snapshot.expiry.expiredBatches;
     const soon = snapshot.expiry.expiringSoonBatches;
     const totalRisk = snapshot.expiry.totalExpiredLossRisk + snapshot.expiry.totalExpiringSoonRisk;
+    const isFefoRuleQuery = /bagaimana|aturan|urutan|terlebih dahulu|pertama|memilih|menentukan/.test(
+      query.toLowerCase(),
+    );
     return finalizeResponse({
       ...base,
-      headline:
-        exp.length + soon.length > 0
+      headline: isFefoRuleQuery
+        ? 'Urutan batch memakai FEFO (First Expired, First Out)'
+        : exp.length + soon.length > 0
           ? `${formatInteger(exp.length)} batch kedaluwarsa & ${formatInteger(soon.length)} batch ≤ 30 hari`
           : 'Tidak ada batch kedaluwarsa atau mendekati kedaluwarsa',
-      summary: options.canViewCogs
-        ? `Total potensi risiko HPP mencapai ${formatRupiah(totalRisk)} (${formatRupiah(snapshot.expiry.totalExpiredLossRisk)} sudah kedaluwarsa, ${formatRupiah(snapshot.expiry.totalExpiringSoonRisk)} mendekati kedaluwarsa).`
-        : `Prioritaskan penjualan FEFO untuk batch dengan sisa hari terpendek dan lakukan write-off pada batch yang sudah melewati tanggal kedaluwarsa.`,
+      summary: isFefoRuleQuery
+        ? `Sistem otomatis memprioritaskan batch layak jual dengan tanggal kedaluwarsa paling dekat (split-batch bila satu batch tidak cukup) dan memblokir batch kedaluwarsa/karantina saat checkout. Saat ini terdapat ${formatInteger(exp.length)} batch kedaluwarsa dan ${formatInteger(soon.length)} batch ≤ 30 hari${options.canViewCogs ? ` (total risiko HPP ${formatRupiah(totalRisk)})` : ''}.`
+        : options.canViewCogs
+          ? `Total potensi risiko HPP mencapai ${formatRupiah(totalRisk)} (${formatRupiah(snapshot.expiry.totalExpiredLossRisk)} sudah kedaluwarsa, ${formatRupiah(snapshot.expiry.totalExpiringSoonRisk)} mendekati kedaluwarsa).`
+          : `Prioritaskan penjualan FEFO untuk batch dengan sisa hari terpendek dan lakukan write-off pada batch yang sudah melewati tanggal kedaluwarsa.`,
       metrics: [
         { label: 'Kedaluwarsa', value: formatInteger(exp.length), tone: exp.length > 0 ? 'danger' : 'success' },
         { label: '≤ 30 Hari', value: formatInteger(soon.length), tone: soon.length > 0 ? 'warning' : 'success' },
@@ -531,30 +600,52 @@ function buildLocalResponse(
     }
 
     const lowest = snapshot.profit.lowestMarginProducts;
-    const isDropQuery = /menurun|turun|mengapa/.test(query.toLowerCase());
+    const qLower = query.toLowerCase();
+    const isDropQuery = /menurun|turun|mengapa/.test(qLower);
+    const isTopProfitQuery =
+      /terbesar|tertinggi|terbanyak|paling menguntungkan|kontribusi laba|kontribusi profit/.test(
+        qLower,
+      ) && !/terendah|kecil|perlu diperhatikan/.test(qLower);
+    const topProfitList = snapshot.sales.topProducts
+      .toSorted((a, b) => b.grossProfit - a.grossProfit)
+      .slice(0, 4);
     const dropSummary =
       isDropQuery && snapshot.business.prevGrossProfit === 0
         ? 'Tidak ada data laba kotor pada periode pembanding sehingga belum cukup bukti untuk menyimpulkan penurunan laba kotor dibanding periode sebelumnya.'
-        : `Total HPP periode ${snapshot.periodDays} hari adalah ${formatRupiah(snapshot.profit.totalCogsInPeriod)}, menghasilkan laba kotor ${formatRupiah(snapshot.business.grossProfit)} (margin ${fmtPct(snapshot.business.marginPct)}).`;
+        : `Rumus: Laba Kotor = Omzet Bersih (${formatRupiah(snapshot.business.revenue)}) − HPP Batch FEFO (${formatRupiah(snapshot.profit.totalCogsInPeriod)}) = ${formatRupiah(snapshot.business.grossProfit)} (margin ${fmtPct(snapshot.business.marginPct)}). Laba bersih tidak ditampilkan karena biaya operasional tidak tersedia dalam dataset.`;
+
+    const displayList = isTopProfitQuery ? topProfitList : lowest.slice(0, 4);
 
     return finalizeResponse({
       ...base,
-      headline: lowest[0] && lowest[0].marginPct !== null
-        ? `Margin terendah: ${lowest[0].name} (${fmtPct(lowest[0].marginPct)})`
-        : `Margin kotor periode ${snapshot.periodDays} hari: ${fmtPct(snapshot.business.marginPct)}`,
+      headline: isTopProfitQuery && topProfitList[0]
+        ? `Kontributor laba kotor terbesar: ${topProfitList[0].name} (${formatRupiah(topProfitList[0].grossProfit)})`
+        : lowest[0] && lowest[0].marginPct !== null
+          ? `Margin terendah: ${lowest[0].name} (${fmtPct(lowest[0].marginPct)})`
+          : `Margin kotor periode ${snapshot.periodDays} hari: ${fmtPct(snapshot.business.marginPct)}`,
       summary: `${dropSummary}${snapshot.profit.totalWriteOffLossInPeriod > 0 ? ` Kerugian write-off tercatat ${formatRupiah(snapshot.profit.totalWriteOffLossInPeriod)}.` : ''}`,
       metrics: [
         { label: 'HPP Periode', value: formatRupiah(snapshot.profit.totalCogsInPeriod), tone: 'neutral' },
         { label: 'Laba Kotor', value: formatRupiah(snapshot.business.grossProfit), tone: snapshot.business.grossProfit >= 0 ? 'success' : 'danger' },
         { label: 'Margin Rata-rata', value: fmtPct(snapshot.business.marginPct), tone: snapshot.business.marginPct >= 20 ? 'success' : 'warning' },
       ],
-      items: lowest.slice(0, 4).map((p) => ({
+      items: displayList.map((p) => ({
         title: `${p.sku} — ${p.name}`,
         detail: `Omzet bersih ${formatRupiah(p.netRevenue)} · HPP ${formatRupiah(p.cogs)} · laba ${formatRupiah(p.grossProfit)}.`,
-        badge: p.marginPct !== null ? fmtPct(p.marginPct) : '—',
-        tone: (p.marginPct ?? 100) < 20 ? 'warning' as const : 'success' as const,
+        badge: isTopProfitQuery
+          ? `${formatRupiah(p.grossProfit)}`
+          : p.marginPct !== null
+            ? fmtPct(p.marginPct)
+            : '—',
+        tone: isTopProfitQuery
+          ? ('success' as const)
+          : (p.marginPct ?? 100) < 20
+            ? ('warning' as const)
+            : ('success' as const),
       })),
-      notes: ['Seluruh HPP berasal dari biaya aktual batch FEFO (FIFO/FEFO per batch), bukan estimasi tetap.'],
+      notes: [
+        'Seluruh HPP berasal dari biaya aktual batch FEFO (bukan estimasi tetap). Laba bersih tidak dihitung karena data biaya operasional tidak tersedia.',
+      ],
     });
   }
 

@@ -122,22 +122,24 @@ function KpiCard({ icon: Icon, label, value, format, note, theme, onClick }: Kpi
       <button
         type="button"
         onClick={onClick}
-        className="group relative z-10 flex size-full min-h-31.5 cursor-pointer items-start gap-3.5 rounded-2xl p-4 text-left sm:p-5"
+        className="group relative z-10 flex size-full min-h-33 cursor-pointer flex-col justify-between gap-2.5 rounded-2xl p-4 text-left sm:p-5"
       >
-        <span
-          className={`mt-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-xl border ${palette.iconBox}`}
-        >
-          <Icon aria-hidden="true" className="size-5" />
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className="min-w-0 text-xs font-semibold leading-snug text-[#5B5B73]">{label}</span>
+          <span
+            className={`inline-flex size-9 shrink-0 items-center justify-center rounded-xl border ${palette.iconBox}`}
+          >
+            <Icon aria-hidden="true" className="size-4.5" />
+          </span>
         </span>
-        <span className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-          <span className="text-xs font-semibold text-[#5B5B73]">{label}</span>
-          <span className="truncate text-lg font-extrabold tracking-tight tabular-nums text-ink sm:text-2xl">
+        <span className="flex min-w-0 flex-col gap-1.5">
+          <span className="wrap-break-word text-xl font-extrabold leading-tight tracking-tight tabular-nums text-ink 2xl:text-2xl">
             <CountUpNumber value={value} format={format} />
           </span>
           <span
-            className={`mt-0.5 flex items-center gap-1 text-xs font-medium text-[#5B5B73] transition-colors ${palette.noteHover}`}
+            className={`flex items-center gap-1 text-xs font-medium leading-snug text-[#5B5B73] transition-colors ${palette.noteHover}`}
           >
-            <span className="truncate">{note}</span>
+            <span className="min-w-0 wrap-break-word">{note}</span>
             <ArrowRight
               aria-hidden="true"
               className="size-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
@@ -456,14 +458,16 @@ export function Dashboard() {
               onClick={() => navigate('kasir', { cashierTab: 'riwayat' })}
             />
           ) : permissions.canViewFinancials ? (
-            <SpotlightCard className="flex h-full min-h-31.5 items-start gap-3.5 rounded-2xl p-4 sm:p-5">
-              <span className="mt-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-[#F4F3F9] text-[#5B5B73]">
-                <Lock aria-hidden="true" className="size-5" />
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <SpotlightCard className="flex h-full min-h-33 flex-col justify-between gap-2.5 rounded-2xl p-4 sm:p-5">
+              <div className="flex w-full items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#5B5B73]">Laba Kotor</span>
-                <span className="text-sm font-bold text-ink">Terkunci · Khusus Pemilik</span>
-                <span className="text-xs text-[#5B5B73]">Data margin disembunyikan di Mode Kasir</span>
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-[#F4F3F9] text-[#5B5B73]">
+                  <Lock aria-hidden="true" className="size-4.5" />
+                </span>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-sm font-bold leading-snug text-ink">Terkunci · Khusus Pemilik</span>
+                <span className="text-xs leading-snug text-[#5B5B73]">Data margin disembunyikan di Mode Kasir</span>
               </div>
             </SpotlightCard>
           ) : (
@@ -794,7 +798,7 @@ export function Dashboard() {
                                   ) : (
                                     <ShoppingBag aria-hidden="true" className="size-3.5 text-sky-ink" />
                                   )}
-                                  {row.code}
+                                  <span className="font-mono text-xs">{row.code}</span>
                                 </span>
                               </td>
                               <td className="whitespace-nowrap px-3 py-2.5">
@@ -820,7 +824,7 @@ export function Dashboard() {
                           className="flex flex-col gap-1.5 rounded-xl border border-[#EFEFF6] bg-[#FAFAFE] p-3 text-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold tabular-nums text-ink">{row.code}</span>
+                            <span className="font-mono text-xs font-bold tabular-nums text-ink">{row.code}</span>
                             <Badge tone={row.kind === 'Penjualan' ? 'success' : 'info'}>{row.kind}</Badge>
                           </div>
                           <p className="truncate font-medium text-ink">{row.summary}</p>

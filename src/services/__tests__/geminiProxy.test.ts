@@ -239,4 +239,66 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(fNet.provider).toBe('local-analytics');
     expect(fNet.fallbackReason).toMatch(/NetworkError/);
   });
+
+  it('membedakan MAX_TOKENS, empty response, malformed JSON, & mem-parse markdown fenced JSON / thought parts', async () => {
+    const env = { GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'gemini-3.5-flash-lite', AI_ALLOWED_ORIGIN: 'https://lajustok.pages.dev' };
+    const req = () =>
+      makeProxyRequest(
+        { query: 'Ringkasan', context: { periodDays: 30 } },
+        { origin: 'https://lajustok.pages.dev' },
+      );
+
+    const maxTokRes = await handleBiCopilotRequest(req(), env, async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"headline":"terpotong' }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+    expect(maxTokRes.status).toBe(502);
+    expect(((await maxTokRes.json()) as { error: string }).error).toBe('MODEL_OUTPUT_TRUNCATED');
+
+    const emptyRes = await handleBiCopilotRequest(req(), env, async () =>
+      new Response(JSON.stringify({ candidates: [] }), { status: 200 }),
+    );
+    expect(emptyRes.status).toBe(502);
+    expect(((await emptyRes.json()) as { error: string }).error).toBe('EMPTY_MODEL_RESPONSE');
+
+    const malformedRes = await handleBiCopilotRequest(req(), env, async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'bukan json sama sekali' }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+    expect(malformedRes.status).toBe(502);
+    expect(((await malformedRes.json()) as { error: string }).error).toBe('INVALID_MODEL_RESPONSE');
+
+    const fencedRes = await handleBiCopilotRequest(req(), env, async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  { thought: true, text: 'reasoning internal bukan json' },
+                  {
+                    text: '```json\n{"headline":"OK","summary":"Valid","recommendations":["A"]}\n```',
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    expect(fencedRes.status).toBe(200);
+    const fencedJson = (await fencedRes.json()) as { provider: string; headline: string };
+    expect(fencedJson.provider).toBe('gemini');
+    expect(fencedJson.headline).toBe('OK');
+  });
 });

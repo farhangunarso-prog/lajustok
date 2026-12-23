@@ -1,5 +1,22 @@
 @import "tailwindcss";
 
+/* Self-hosted Variable Fonts (OFL 1.1, offline-safe, font-display: swap) */
+@font-face {
+  font-family: "Manrope";
+  src: url("/fonts/manrope-latin-variable.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono-latin-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Design tokens — LAJUSTOK Modern Enterprise: Midnight Indigo & Tangerine (Tailwind CSS v4) */
 @theme {
   /* Core Palette (DESAIN.md §7.1) */
@@ -45,8 +62,9 @@
   --color-danger-ink: #b91c1c;
   --color-danger-soft: #fef0f0;
 
-  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-body: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Manrope", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Motion Timing & Easing Tokens (DESAIN.md §24) */
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
@@ -54,8 +72,8 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 
-  --animate-page-enter: page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-stagger-in: stagger-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-page-enter: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-stagger-in: stagger-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-dialog-in: dialog-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-drawer-right: drawer-right-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
   --animate-drawer-left: drawer-left-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
@@ -67,7 +85,7 @@
   @keyframes page-enter {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(12px);
     }
     to {
       opacity: 1;
@@ -78,7 +96,7 @@
   @keyframes stagger-in {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(10px);
     }
     to {
       opacity: 1;

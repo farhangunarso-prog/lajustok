@@ -164,7 +164,7 @@ export function Catalog() {
       render: (row) => (
         <div>
           <p className="font-semibold text-ink">{row.product.name}</p>
-          <p className="text-xs text-[#5B5B73]">{row.product.sku}</p>
+          <p className="font-mono text-xs font-medium text-[#5B5B73]">{row.product.sku}</p>
           {row.isShowcase && row.sellableBatches >= 2 ? (
             <div className="mt-1">
               <Badge tone="brand">Demo split-batch FEFO · {row.sellableBatches} batch aktif</Badge>
@@ -204,7 +204,7 @@ export function Catalog() {
       align: 'right',
       sortable: true,
       render: (row) => (
-        <span>
+        <span className="tabular-nums">
           <span className="font-semibold text-ink">
             {formatRupiah(row.product.retailPrice)}
           </span>{' '}

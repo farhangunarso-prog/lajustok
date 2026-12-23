@@ -247,7 +247,9 @@ export function buildBiContextSnapshot(
       lowStockItems.push(row);
     } else if (
       pm.availableStock > Math.ceil(product.targetStock * 1.5) ||
-      (pm.daysOfInventory !== null && pm.daysOfInventory > 90)
+      (pm.availableStock >= product.targetStock &&
+        pm.daysOfInventory !== null &&
+        pm.daysOfInventory > 90)
     ) {
       overstockItems.push(row);
     }
@@ -374,7 +376,7 @@ export function buildBiContextSnapshot(
       category: 'FEFO_EXPIRY',
       title: `Karantina & write-off ${expiredBatches.length} batch kedaluwarsa`,
       reason: 'Batch yang sudah melewati tanggal kedaluwarsa otomatis diblokir FEFO dan tidak boleh kembali ke peredaran.',
-      supportingData: `${expiredBatches.length} batch · estimasi nilai HPP ${totalExpiredLossRisk.toLocaleString('id-ID')}`,
+      supportingData: `${expiredBatches.length} batch · estimasi nilai HPP Rp${totalExpiredLossRisk.toLocaleString('id-ID')}`,
     });
   }
 

@@ -290,7 +290,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
           onClose();
         }
       }}
-      className="animate-drawer-right fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-[min(46rem,100vw)] overflow-hidden rounded-none border-0 bg-canvas p-0 text-ink shadow-2xl sm:rounded-l-3xl"
+      className="animate-drawer-right fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-[min(25.5rem,100vw)] overflow-hidden rounded-none border-0 bg-canvas p-0 text-ink shadow-2xl sm:rounded-l-3xl"
     >
       {open ? (
         <div className="flex h-full flex-col">
