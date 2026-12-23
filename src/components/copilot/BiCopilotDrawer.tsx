@@ -17,7 +17,6 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import {
   queryBiCopilot,
-  readBiProxyUrl,
   type BiIntent,
   type BiResponse,
 } from '../../services/biCopilotService.ts';
@@ -202,7 +201,6 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [history, setHistory] = useState<BiResponse[]>(loadHistory);
-  const proxyConfigured = readBiProxyUrl() !== null;
 
   // Snapshot ringan untuk strip konteks real-time di bawah header (read-only, tanpa call API).
   const liveSnapshot = useMemo(
@@ -305,22 +303,11 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                   <Sparkles className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 id={titleId} className="truncate text-base font-extrabold tracking-tight text-white">
-                      BI Copilot LAJUSTOK
-                    </h2>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-[#E8E6F7]">
-                      <span
-                        aria-hidden="true"
-                        className={`size-1.5 rounded-full ${proxyConfigured ? 'bg-mint' : 'bg-accent'}`}
-                      />
-                      {proxyConfigured ? 'Hybrid Gemini Proxy' : 'Local Analytics'}
-                    </span>
-                  </div>
+                  <h2 id={titleId} className="truncate text-base font-extrabold tracking-tight text-white">
+                    BI Copilot LAJUSTOK
+                  </h2>
                   <p className="mt-0.5 truncate text-xs text-[#C5C1DE]">
-                    {proxyConfigured
-                      ? 'Penalaran generatif server-side dengan fallback aturan lokal otomatis'
-                      : 'Mesin analitik berbasis aturan · data aktual & 0 halusinasi angka'}
+                    Asisten analisis bisnis berbasis data aktual persediaan &amp; transaksi
                   </p>
                 </div>
               </div>
