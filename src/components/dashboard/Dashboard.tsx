@@ -49,7 +49,6 @@ import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import {
   CountUpNumber,
-  LivePulseBadge,
   ProgressRing,
   SpotlightCard,
   StaggerContainer,
@@ -368,13 +367,7 @@ export function Dashboard() {
           />
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-[#5B5B73]">
-                  Tanggal Referensi: {formatDateID(state.referenceDate)}
-                </span>
-                <LivePulseBadge label="FEFO Aktif" tone="emerald" />
-              </div>
-              <h2 className="mt-1.5 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              <h2 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
                 Selamat Datang, {permissions.label}
               </h2>
               <p className="mt-0.5 text-sm text-[#5B5B73]">

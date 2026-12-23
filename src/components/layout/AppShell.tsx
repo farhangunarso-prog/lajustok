@@ -33,6 +33,7 @@ import type { NavParams } from '../../state/NavContext.tsx';
 import { ROLE_MATRIX, useRole } from '../../state/RoleContext.tsx';
 import type { UserRole, ViewId } from '../../types/ui.ts';
 import { formatInteger, formatRupiah } from '../../utils/format.ts';
+import { GlobalClock } from './GlobalClock.tsx';
 import { evaluateJudgeGuideProgress, getFefoPromoSuggestions } from '../../utils/phase3Helpers.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -312,21 +313,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     const isStokKritisActive = view === 'katalog' && params.catalogFilter === 'restock';
 
     const topItemClass = (active: boolean) =>
-      `group relative flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 ${
+      `group relative flex min-h-9.5 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ${
         active
           ? 'sidebar-nav-active font-semibold text-white'
           : 'text-[#D6D3EB] hover:bg-white/8 hover:text-white'
       }`;
 
     const subItemClass = (active: boolean) =>
-      `group relative flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl pl-8 pr-3 text-[13px] font-medium transition-[background-color,color] duration-150 ${
+      `group relative flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg pl-7 pr-2.5 text-[12.5px] font-medium transition-[background-color,color] duration-150 ${
         active
           ? 'bg-white/12 font-semibold text-white'
           : 'text-[#C5C1DE] hover:bg-white/6 hover:text-white'
       }`;
 
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-0.5">
         {can('dashboard') ? (
           <button
             type="button"
@@ -352,17 +353,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : null}
 
         {hasTransaksiGroup ? (
-          <div className="mt-1 flex flex-col">
+          <div className="mt-0.5 flex flex-col">
             <button
               type="button"
               onClick={() =>
                 setOpenGroups((prev) => ({ ...prev, transaksi: !prev.transaksi }))
               }
               aria-expanded={openGroups.transaksi}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/[0.07] hover:text-white"
+              className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 text-[13px] font-medium text-[#D6D3EB] transition-colors hover:bg-white/[0.07] hover:text-white"
             >
-              <span className="flex items-center gap-3">
-                <ReceiptText aria-hidden="true" className="size-4.5 shrink-0 text-accent" />
+              <span className="flex items-center gap-2.5">
+                <ReceiptText aria-hidden="true" className="size-4 shrink-0 text-accent" />
                 <span>Transaksi</span>
               </span>
               <ChevronDown
@@ -434,17 +435,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : null}
 
         {hasPersediaanGroup ? (
-          <div className="mt-1 flex flex-col">
+          <div className="mt-0.5 flex flex-col">
             <button
               type="button"
               onClick={() =>
                 setOpenGroups((prev) => ({ ...prev, persediaan: !prev.persediaan }))
               }
               aria-expanded={openGroups.persediaan}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/[0.07] hover:text-white"
+              className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 text-[13px] font-medium text-[#D6D3EB] transition-colors hover:bg-white/[0.07] hover:text-white"
             >
-              <span className="flex items-center gap-3">
-                <Layers aria-hidden="true" className="size-4.5 shrink-0 text-lavender" />
+              <span className="flex items-center gap-2.5">
+                <Layers aria-hidden="true" className="size-4 shrink-0 text-lavender" />
                 <span>Persediaan</span>
               </span>
               <ChevronDown
@@ -543,9 +544,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               setMobileDrawerOpen(false);
               setSummaryOpen(true);
             }}
-            className="mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/8 hover:text-white"
+            className="mt-0.5 flex min-h-9.5 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-[13px] font-medium text-[#D6D3EB] transition-colors hover:bg-white/8 hover:text-white"
           >
-            <FileBarChart2 aria-hidden="true" className="size-4.5 shrink-0 text-mint" />
+            <FileBarChart2 aria-hidden="true" className="size-4 shrink-0 text-mint" />
             <span className="truncate">Laporan Eksekutif</span>
           </button>
         ) : null}
@@ -603,7 +604,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Header Brand */}
         <div
-          className={`relative z-10 flex items-center border-b border-white/8 bg-sidebar-deep/65 px-3.5 py-4 ${
+          className={`relative z-10 flex items-center border-b border-white/8 bg-sidebar-deep/65 px-3 py-3 ${
             sidebarCollapsed ? 'justify-center' : 'justify-between'
           }`}
         >
@@ -648,7 +649,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Navigasi Utama */}
         <nav
           aria-label="Navigasi utama"
-          className="relative z-10 flex-1 overflow-y-auto px-3 py-3.5"
+          className="relative z-10 flex-1 overflow-y-auto px-2.5 py-2.5"
         >
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-1.5">
@@ -679,22 +680,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         {/* Footer Sidebar: Pengaturan & Status Koneksi */}
-        <div className="relative z-10 mt-auto flex flex-col gap-2 border-t border-white/8 bg-sidebar-deep/75 p-3">
+        <div className="relative z-10 mt-auto flex flex-col gap-1.5 border-t border-white/8 bg-sidebar-deep/75 p-2.5">
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label={sidebarCollapsed ? 'Pengaturan' : undefined}
             title={sidebarCollapsed ? 'Pengaturan' : undefined}
-            className={`flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-[#D6D3EB] transition-colors hover:bg-white/10 hover:text-white ${
+            className={`flex min-h-9 cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-[13px] font-medium text-[#D6D3EB] transition-colors hover:bg-white/10 hover:text-white ${
               sidebarCollapsed ? 'justify-center px-0' : ''
             }`}
           >
-            <Settings aria-hidden="true" className="size-4.5 shrink-0" />
+            <Settings aria-hidden="true" className="size-4 shrink-0" />
             {!sidebarCollapsed ? <span className="truncate">Pengaturan</span> : null}
           </button>
 
           {!sidebarCollapsed ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-[11px] text-[#D6D3EB]">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/4 px-2.5 py-1.5 text-[11px] text-[#D6D3EB]">
               <span className="flex items-center gap-2 truncate">
                 <span
                   aria-hidden="true"
@@ -780,9 +781,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             ) : null}
 
-            {/* Baris 2 Mobile / Kanan Desktop: Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
+            {/* Baris 2 Mobile / Kanan Desktop: Clock, Search, Notifikasi, Panduan Uji, CTA Kasir, Pengaturan (mobile), Profil (desktop) */}
             <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto sm:justify-end sm:gap-2">
               <div className="flex items-center gap-1 sm:gap-2">
+                <GlobalClock />
                 {view !== 'kasir' ? (
                   <button
                     type="button"
