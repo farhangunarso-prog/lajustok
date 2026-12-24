@@ -23,6 +23,7 @@ import type {
   Product,
   Supplier,
 } from '../types/inventory.ts';
+import { toLocalIsoDate } from '../utils/format.ts';
 import { computeMetrics } from '../utils/inventoryEngine.ts';
 import {
   loadInventoryState,
@@ -37,6 +38,13 @@ import { useAuth } from './AuthContext.tsx';
 import { useRole } from './RoleContext.tsx';
 
 type InventoryAction = { type: 'SET'; state: InventoryState };
+
+export function syncReferenceDate(
+  current: InventoryState,
+  today: string = toLocalIsoDate(),
+): InventoryState {
+  return current.referenceDate === today ? current : { ...current, referenceDate: today };
+}
 
 function inventoryReducer(_current: InventoryState, action: InventoryAction): InventoryState {
   return action.state;
@@ -162,6 +170,30 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     saveSessionMetrics(session);
   }, [session]);
 
+  // Sinkronkan referenceDate bila aplikasi dibiarkan terbuka melewati tengah malam atau kembali aktif.
+  useEffect(() => {
+    const checkDate = () => {
+      const current = stateRef.current;
+      const synced = syncReferenceDate(current);
+      if (synced !== current) {
+        stateRef.current = synced;
+        dispatch({ type: 'SET', state: synced });
+      }
+    };
+    checkDate();
+    const timer = window.setInterval(checkDate, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        checkDate();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
   const run = useCallback(
     <T,>(action: (current: InventoryState) => EngineResult<T>): EngineResult<T> => {
       const prevState = stateRef.current;
@@ -237,16 +269,17 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      // Atomic restore: simpan ke localStorage terlebih dahulu; bila gagal, state aktif tetap utuh.
-      const saved = saveInventoryState(nextState);
+      // Atomic restore: normalisasi referenceDate ke hari ini sebelum simpan, dispatch, dan reset sesi.
+      const normalized = syncReferenceDate(nextState);
+      const saved = saveInventoryState(normalized);
       if (!saved.ok) {
         notify('error', saved.error ?? 'Gagal menyimpan hasil restore ke penyimpanan lokal.');
         return false;
       }
 
-      stateRef.current = nextState;
-      dispatch({ type: 'SET', state: nextState });
-      const nextSession = resetSessionMetrics(nextState);
+      stateRef.current = normalized;
+      dispatch({ type: 'SET', state: normalized });
+      const nextSession = resetSessionMetrics(normalized);
       setSession(nextSession);
       return true;
     },

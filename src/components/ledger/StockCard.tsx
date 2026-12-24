@@ -269,6 +269,7 @@ export function StockCard() {
         }
         label="Bagian kartu stok"
         idPrefix={TAB_PREFIX}
+        wrapOnMobile
       />
       <p className="mb-1 mt-2.5 text-xs font-medium text-[#5B5B73]">{TAB_DESCRIPTIONS[tab]}</p>
       <TabPanel idPrefix={TAB_PREFIX} id={tab}>

@@ -16,13 +16,14 @@ interface TabsProps {
   onChange: (id: string) => void;
   label: string;
   idPrefix: string;
+  wrapOnMobile?: boolean;
 }
 
 /**
  * Pola Tabs APG ringan berbasis transisi CSS dengan kontras terang-enterprise.
  * `aria-controls` hanya dipasang pada tab aktif agar tidak pernah menunjuk ke ID panel yang tidak ter-render.
  */
-export function Tabs({ tabs, value, onChange, label, idPrefix }: TabsProps) {
+export function Tabs({ tabs, value, onChange, label, idPrefix, wrapOnMobile = false }: TabsProps) {
   const refs = useRef(new Map<string, HTMLButtonElement>());
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -46,7 +47,11 @@ export function Tabs({ tabs, value, onChange, label, idPrefix }: TabsProps) {
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="inline-flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-border bg-[#EFEEF6] p-1"
+      className={`gap-1 rounded-2xl border border-border bg-[#EFEEF6] p-1 ${
+        wrapOnMobile
+          ? 'flex w-full flex-wrap sm:inline-flex sm:w-fit sm:max-w-full sm:flex-nowrap sm:overflow-x-auto'
+          : 'inline-flex w-fit max-w-full overflow-x-auto'
+      }`}
     >
       {tabs.map((tab) => {
         const selected = tab.id === value;
@@ -68,7 +73,11 @@ export function Tabs({ tabs, value, onChange, label, idPrefix }: TabsProps) {
               }
             }}
             onClick={() => onChange(tab.id)}
-            className={`relative min-h-11 cursor-pointer whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition-[background-color,color,box-shadow] duration-150 ${
+            className={`relative min-h-11 cursor-pointer rounded-xl text-sm font-semibold transition-[background-color,color,box-shadow] duration-150 ${
+              wrapOnMobile
+                ? 'flex-auto whitespace-normal px-3 py-2 text-center leading-snug sm:flex-none sm:whitespace-nowrap sm:px-4 sm:py-0'
+                : 'whitespace-nowrap px-4'
+            } ${
               selected
                 ? 'bg-white text-sidebar shadow-[0_2px_8px_-2px_rgb(33_29_73/0.14)] ring-1 ring-[#E8E7F0]'
                 : 'text-[#5B5B73] hover:text-ink'
