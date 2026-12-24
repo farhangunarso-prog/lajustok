@@ -198,8 +198,11 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
   const [periodDays, setPeriodDays] = useState<BiPeriodDays>(30);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [pendingQuery, setPendingQuery] = useState<string | null>(null);
+  const [failedQuery, setFailedQuery] = useState<{ text: string; error: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [history, setHistory] = useState<BiResponse[]>(loadHistory);
+  const inFlightRef = useRef(false);
 
   // Snapshot ringan untuk strip konteks real-time di bawah header (read-only, tanpa call API).
   const liveSnapshot = useMemo(
@@ -223,17 +226,20 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
   }, [history]);
 
   useEffect(() => {
-    if (open && (history.length > 0 || loading)) {
+    if (open && (history.length > 0 || loading || pendingQuery || failedQuery)) {
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [open, history.length, loading]);
+  }, [open, history.length, loading, pendingQuery, failedQuery]);
 
   async function submitQuery(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || loading) {
+    if (!trimmed || inFlightRef.current) {
       return;
     }
+    inFlightRef.current = true;
     setQuery('');
+    setFailedQuery(null);
+    setPendingQuery(trimmed);
     setLoading(true);
     try {
       const lastValidIntent =
@@ -248,7 +254,15 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
         ...(lastValidIntent ? { previousIntent: lastValidIntent } : {}),
       });
       setHistory((prev) => [...prev.slice(-(MAX_HISTORY_ITEMS - 1)), response]);
+      setPendingQuery(null);
+    } catch {
+      setPendingQuery(null);
+      setFailedQuery({
+        text: trimmed,
+        error: 'Gagal memproses pertanyaan. Silakan coba kembali.',
+      });
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }
@@ -272,6 +286,8 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
 
   function handleClearHistory() {
     setHistory([]);
+    setPendingQuery(null);
+    setFailedQuery(null);
     try {
       window.sessionStorage.removeItem(HISTORY_STORAGE_KEY);
     } catch {
@@ -444,7 +460,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
 
           {/* Workspace Utama */}
           <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-            {history.length === 0 && !loading ? (
+            {history.length === 0 && !loading && !pendingQuery && !failedQuery ? (
               <section className="flex flex-col gap-5">
                 <div className="rounded-2xl border border-border bg-white p-4 sm:p-5">
                   <div className="flex items-start gap-3">
@@ -619,6 +635,14 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                   );
                 })}
 
+                {pendingQuery ? (
+                  <article aria-label="Pesan sedang diproses" className="flex flex-col gap-2.5">
+                    <div className="ml-auto flex max-w-[92%] items-center gap-2 rounded-2xl rounded-br-sm bg-sidebar px-3.5 py-2.5 text-xs font-semibold text-white">
+                      <span>{pendingQuery}</span>
+                    </div>
+                  </article>
+                ) : null}
+
                 {loading ? (
                   <div
                     role="status"
@@ -633,6 +657,27 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                     <div className="mt-2.5 h-3 w-full animate-pulse rounded bg-surface-subtle" />
                     <div className="mt-1.5 h-3 w-4/5 animate-pulse rounded bg-surface-subtle" />
                   </div>
+                ) : null}
+
+                {failedQuery && !loading ? (
+                  <article className="flex flex-col gap-2.5">
+                    <div className="ml-auto flex max-w-[92%] items-center gap-2 rounded-2xl rounded-br-sm bg-sidebar px-3.5 py-2.5 text-xs font-semibold text-white">
+                      <span>{failedQuery.text}</span>
+                    </div>
+                    <div
+                      role="alert"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-danger-ink"
+                    >
+                      <span>{failedQuery.error}</span>
+                      <button
+                        type="button"
+                        onClick={() => void submitQuery(failedQuery.text)}
+                        className="cursor-pointer rounded-lg border border-danger/30 bg-white px-2.5 py-1 text-xs font-bold text-danger-ink transition-colors hover:bg-danger-soft"
+                      >
+                        Coba lagi
+                      </button>
+                    </div>
+                  </article>
                 ) : null}
 
                 {/* Contextual Follow-Up Questions */}

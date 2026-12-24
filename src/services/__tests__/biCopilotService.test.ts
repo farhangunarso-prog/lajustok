@@ -1140,4 +1140,138 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     const lowExplanation = await queryBiCopilot(seed, 'Sebutkan 3 produk dengan stok paling rendah', 30, OWNER_OPTS);
     expect(lowExplanation.summary + lowExplanation.notes.join(' ')).toMatch(/tingkat pemenuhan ROP|stok \/ ROP/i);
   });
+
+  it('23. Hotfix BUG 1 (P0): role Kasir & Gudang tidak pernah menerima biaya HPP dari Gemini maupun local fallback', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+    const invValueText = formatRupiah(snap.inventory.totalInventoryValue);
+    const restockEstText = formatRupiah(snap.inventory.totalRestockEstimate);
+
+    // 1. Gemini mock mencoba membocorkan Nilai Persediaan & Estimasi PO pada role Kasir -> WAJIB ditolak & fallback aman
+    const leakedInvGemini = await queryBiCopilot(seed, 'Produk apa yang perlu segera direstock?', 30, {
+      ...KASIR_OPTS,
+      proxyUrl: 'https://fake.local/api/bi-copilot',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            model: 'gemini-test',
+            headline: `Nilai Persediaan ${invValueText}`,
+            summary: `Estimasi PO restock sebesar ${restockEstText}.`,
+            recommendations: [`Siapkan anggaran ${restockEstText}.`],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+    expect(leakedInvGemini.provider).toBe('local-analytics');
+    const leakedInvJson = JSON.stringify(leakedInvGemini);
+    expect(leakedInvJson).not.toContain(invValueText);
+    expect(leakedInvJson).not.toContain(restockEstText);
+    expect(leakedInvJson).not.toMatch(/Nilai Persediaan|Estimasi PO|Est\. Total PO/i);
+
+    // 2. Gemini mock mencoba membocorkan Nilai Persediaan & Estimasi PO pada role Gudang -> WAJIB ditolak & fallback aman
+    const leakedGudangGemini = await queryBiCopilot(
+      seed,
+      'Supplier mana yang perlu diprioritaskan dan berapa estimasi PO-nya?',
+      30,
+      {
+        ...GUDANG_OPTS,
+        proxyUrl: 'https://fake.local/api/bi-copilot',
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              provider: 'gemini',
+              model: 'gemini-test',
+              headline: `Estimasi PO ${restockEstText}`,
+              summary: `Nilai persediaan saat ini ${invValueText}.`,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      },
+    );
+    expect(leakedGudangGemini.provider).toBe('local-analytics');
+    const leakedGudangJson = JSON.stringify(leakedGudangGemini);
+    expect(leakedGudangJson).not.toContain(invValueText);
+    expect(leakedGudangJson).not.toContain(restockEstText);
+
+    // 3. Pemilik (canViewCogs: true) tetap diizinkan menerima Nilai Persediaan & Estimasi PO dari Gemini
+    const ownerGemini = await queryBiCopilot(seed, 'Bagaimana kondisi persediaan saat ini?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: 'https://fake.local/api/bi-copilot',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            model: 'gemini-test',
+            headline: `Nilai Persediaan ${invValueText}`,
+            summary: `Estimasi PO restock sebesar ${restockEstText}.`,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    });
+    expect(ownerGemini.provider).toBe('gemini');
+    expect(ownerGemini.headline).toContain(invValueText);
+    expect(ownerGemini.summary).toContain(restockEstText);
+
+    // 4. General / inventory / supplier local fallback untuk Kasir bebas nominal HPP di seluruh field respons
+    for (const q of [
+      'Bagaimana kondisi stok saat ini?',
+      'Produk apa yang perlu segera direstock?',
+      'Supplier mana yang perlu diprioritaskan dan berapa estimasi PO-nya?',
+      'Berapa nilai persediaan?',
+    ]) {
+      const res = await queryBiCopilot(seed, q, 30, KASIR_OPTS);
+      const serialized = JSON.stringify(res);
+      expect(serialized).not.toContain(invValueText);
+      expect(serialized).not.toContain(restockEstText);
+      expect(res.metrics.some((m) => /nilai persediaan|estimasi po|est\.?\s*total\s*po|\bhpp\b|\blaba\b|\bmargin\b/i.test(m.label))).toBe(false);
+      expect(res.supportingMetrics.some((m) => /nilai persediaan|estimasi po|est\.?\s*total\s*po|\bhpp\b|\blaba\b|\bmargin\b/i.test(m.label))).toBe(false);
+    }
+
+    // 5. Payload konteks Gemini untuk Kasir tidak mengirim totalInventoryValue / totalRestockEstimate / suggestedPoCost / estimatedRestockCost
+    const kasirCtx = buildStructuredPromptContext(snap, 'Supplier prioritas?', KASIR_OPTS);
+    expect(kasirCtx).not.toHaveProperty('totalInventoryValue');
+    expect(kasirCtx).not.toHaveProperty('totalRestockEstimate');
+    for (const item of kasirCtx.lowStockTop) {
+      expect(item).not.toHaveProperty('estimatedRestockCost');
+    }
+    for (const sup of kasirCtx.prioritySuppliers) {
+      expect(sup).not.toHaveProperty('suggestedPoCost');
+    }
+  });
+
+  it('24. Hotfix BUG 2 (P1): prioritas supplier menyebut nama supplier aktual, produk restock terkait, lead time, & patuh RBAC', async () => {
+    const seed = createSeedState(REF_DATE);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+    const q = 'Supplier mana yang perlu diprioritaskan dan berapa estimasi PO-nya?';
+
+    // Pemilik melihat nama supplier aktual, SKU restock milik supplier tsb, lead time, dan estimasi biaya PO
+    const ownerRes = await queryBiCopilot(seed, q, 30, OWNER_OPTS);
+    expect(ownerRes.intent).toBe('supplier');
+    expect(ownerRes.items.length).toBeGreaterThan(0);
+
+    const prioritySuppliers = snap.suppliers.priorityRestockSuppliers;
+    expect(prioritySuppliers.length).toBeGreaterThan(0);
+    const topSup = prioritySuppliers[0]!;
+    expect(ownerRes.items.some((i) => i.title.includes(topSup.name))).toBe(true);
+    expect(ownerRes.items.some((i) => i.detail.includes(`lead time ${topSup.leadTimeDays} hari`))).toBe(true);
+    expect(ownerRes.items.some((i) => i.detail.includes('Produk:'))).toBe(true);
+    expect(ownerRes.metrics.some((m) => m.label === 'Est. Total PO')).toBe(true);
+
+    // Pastikan structured prompt context menyertakan prioritySuppliers untuk Gemini
+    const ownerCtx = buildStructuredPromptContext(snap, q, OWNER_OPTS);
+    expect(ownerCtx.prioritySuppliers.length).toBeGreaterThan(0);
+    expect(ownerCtx.prioritySuppliers[0]?.name).toBe(topSup.name);
+    expect(ownerCtx.prioritySuppliers[0]?.leadTimeDays).toBe(topSup.leadTimeDays);
+    expect(ownerCtx.prioritySuppliers[0]?.suggestedPoCost).toBe(topSup.suggestedPoCost);
+
+    // Kasir tetap melihat nama supplier & produk restock terkait + lead time, tetapi TANPA nominal biaya PO
+    const kasirRes = await queryBiCopilot(seed, q, 30, KASIR_OPTS);
+    expect(kasirRes.intent).toBe('supplier');
+    expect(kasirRes.items.some((i) => i.title.includes(topSup.name))).toBe(true);
+    expect(kasirRes.items.some((i) => i.detail.includes('Produk:'))).toBe(true);
+    expect(kasirRes.items.some((i) => i.detail.includes(`lead time ${topSup.leadTimeDays} hari`))).toBe(true);
+    expect(JSON.stringify(kasirRes)).not.toContain(formatRupiah(snap.inventory.totalRestockEstimate));
+    expect(kasirRes.items.every((i) => !/Rp\d/.test(i.detail) && !/Rp\d/.test(i.badge ?? ''))).toBe(true);
+  });
 });
