@@ -79,11 +79,13 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     await expect(page.getByRole('button', { name: 'Simpan rekonsiliasi opname' })).toBeVisible();
     await assertNoOverflow();
 
-    // Buka Mode Demo & tutup dengan Esc
-    await page.getByRole('button', { name: /Mode Demo/i }).click();
-    await expect(page.getByRole('heading', { name: 'Mode Demo' })).toBeVisible();
+    // Buka Jelajahi Fitur & tutup dengan Esc
+    await page.getByRole('button', { name: 'Jelajahi Fitur' }).click();
+    await expect(page.getByRole('heading', { name: 'Jelajahi Fitur' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /01\.\s*Pantau Kondisi Bisnis/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /04\.\s*Analisis Performa Bisnis/i })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('heading', { name: 'Mode Demo' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Jelajahi Fitur' })).toBeHidden();
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -141,9 +143,44 @@ test.describe('LajuStok E2E — Build Produksi', () => {
 
     await page.getByRole('button', { name: 'Tutup', exact: true }).click();
 
-    // Reload dan pastikan progres 1/3 bertahan di localStorage
+    // Reload dan pastikan transaksi split-batch FEFO benar-benar tersimpan di localStorage
     await page.reload();
-    await expect(page.getByRole('button', { name: /progres 1 dari 3/i })).toBeVisible();
+    const persistedFefo = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('lajustok_state_v1');
+      if (!raw) return null;
+      const state = JSON.parse(raw) as {
+        transactions: Array<{
+          items: Array<{
+            allocations: Array<{ batchCode: string; allocatedBaseQty: number }>;
+          }>;
+        }>;
+        batches: Array<{ batchCode: string; remainingBaseQty: number }>;
+        ledger: Array<{ type: string; batchCode: string; qtyDeltaBase: number }>;
+      };
+      const hasSplitTx = state.transactions.some((tx) =>
+        tx.items.some(
+          (item) =>
+            item.allocations.some((a) => a.batchCode === 'KOP-A01' && a.allocatedBaseQty === 8) &&
+            item.allocations.some((a) => a.batchCode === 'KOP-B02' && a.allocatedBaseQty === 4),
+        ),
+      );
+      const batchA = state.batches.find((b) => b.batchCode === 'KOP-A01')?.remainingBaseQty;
+      const batchB = state.batches.find((b) => b.batchCode === 'KOP-B02')?.remainingBaseQty;
+      const hasLedgerA = state.ledger.some(
+        (l) => l.type === 'JUAL_KELUAR' && l.batchCode === 'KOP-A01' && l.qtyDeltaBase === -8,
+      );
+      const hasLedgerB = state.ledger.some(
+        (l) => l.type === 'JUAL_KELUAR' && l.batchCode === 'KOP-B02' && l.qtyDeltaBase === -4,
+      );
+      return { hasSplitTx, batchA, batchB, hasLedgerA, hasLedgerB };
+    });
+    expect(persistedFefo).toEqual({
+      hasSplitTx: true,
+      batchA: 0,
+      batchB: 20,
+      hasLedgerA: true,
+      hasLedgerB: true,
+    });
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -171,7 +208,20 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     if (isMobile) {
       await page.keyboard.press('Escape');
     }
-    await expect(page.getByRole('button', { name: /progres 1 dari 3/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nota Transaksi' })).toBeHidden();
+    const afterBlocked = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('lajustok_state_v1');
+      if (!raw) return null;
+      const state = JSON.parse(raw) as {
+        transactions: unknown[];
+        batches: Array<{ batchCode: string; remainingBaseQty: number }>;
+      };
+      return {
+        txCount: state.transactions.length,
+        batchA: state.batches.find((b) => b.batchCode === 'KOP-A01')?.remainingBaseQty,
+      };
+    });
+    expect(afterBlocked).toEqual({ txCount: 8, batchA: 8 });
 
     // 3b. Retur sebagian dengan validasi alasan wajib
     await page.getByRole('tab', { name: 'Riwayat & Retur' }).click();
@@ -270,11 +320,26 @@ test.describe('LajuStok E2E — Build Produksi', () => {
       page.locator('[popover="manual"]').getByText(/Impor dibatalkan: Format JSON tidak valid atau rusak/i),
     ).toBeVisible();
 
-    // 4d. Reset Demo dari Pengaturan -> Data & Backup mengembalikan progres ke 0/3
+    // 4d. Reset Demo dari Pengaturan -> Data & Backup mengembalikan data ke kondisi seed awal
     await page.getByRole('button', { name: 'Reset Demo' }).click();
     await expect(page.getByRole('heading', { name: 'Reset data demo?' })).toBeVisible();
     await page.getByRole('button', { name: 'Ya, reset demo' }).click();
-    await expect(page.getByRole('button', { name: /progres 0 dari 3/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Reset data demo?' })).toBeHidden();
+    const afterReset = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('lajustok_state_v1');
+      if (!raw) return null;
+      const state = JSON.parse(raw) as {
+        products: unknown[];
+        transactions: unknown[];
+        batches: Array<{ batchCode: string; remainingBaseQty: number }>;
+      };
+      return {
+        productCount: state.products.length,
+        txCount: state.transactions.length,
+        batchA: state.batches.find((b) => b.batchCode === 'KOP-A01')?.remainingBaseQty,
+      };
+    });
+    expect(afterReset).toEqual({ productCount: 14, txCount: 8, batchA: 8 });
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
