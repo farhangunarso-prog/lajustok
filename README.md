@@ -2,167 +2,198 @@
 
 [![CI Verification](https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml/badge.svg)](https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml)
 
-> AXIS 2026 | Frontend Development Competition | GALAKSI 2026
+> **AXIS 2026 | Frontend Development Competition | GALAKSI 2026**
 
-**Kategori:** A — Business & Enterprise Digitalization
-**Tim:** HALO CLAUDE, TOLONG BUATKAN..
-**Anggota Tim:** Farhan Gunarso, M. Ilham Pratama Aziz, Gian Gabriel Bagitu
-**Perguruan Tinggi:** Universitas Teknokrat Indonesia
-**Status proyek:** Siap dinilai (**Pure Demo Mode** — data simulasi lokal JSON + `localStorage`, di-hosting di Cloudflare Pages)
+- **Nama Aplikasi:** LAJUSTOK
+- **Kategori:** Kategori A: Business & Enterprise Digitalization
+- **Tim:** Halo Claude,Tolong Buatkan.
+- **Anggota Tim:**
+  - Farhan Gunarso
+  - M. Ilham Pratama Aziz
+  - Gian Gabriel Bagitu
+- **Perguruan Tinggi:** Universitas Teknokrat Indonesia
+- **Live Demo:** https://lajustok.pages.dev/
+- **Repository:** https://github.com/farhangunarso-prog/lajustok
+- **Mode Aplikasi:** **Pure Demo Mode** (tanpa login — seed JSON deterministik + `localStorage`)
 
 ---
 
-## 1. Ringkasan Proyek & Masalah yang Diselesaikan
+## 1. Deskripsi Masalah & Solusi
 
-**LAJUSTOK** adalah aplikasi manajemen inventori dan operasional untuk usaha ritel serta distributor UKM yang menyatukan pengelolaan persediaan, pembelian (PO), kasir (POS), pemantauan kedaluwarsa, dan laporan bisnis dalam satu antarmuka web.
+**LAJUSTOK** adalah aplikasi manajemen inventori dan operasional berbasis web untuk usaha ritel dan distributor skala UKM (agen bahan kafe, toko kue, dan grosir makanan-minuman).
 
-Pelaku usaha ritel dan distributor bahan baku skala UKM umumnya menghadapi empat kendala:
-1. Konversi satuan beli-jual yang beragam (`Dus`, `Box`, `Karung`, `Pack` ↔ satuan dasar).
-2. Risiko kerugian akibat barang kedaluwarsa (*expired waste*).
-3. *Overselling* ketika satu SKU dijual dalam beberapa satuan sekaligus.
-4. Mutasi stok yang sulit diaudit karena pencatatan manual terpisah-pisah.
+Empat masalah utama yang diselesaikan:
+1. **Konversi multi-satuan rawan salah:** barang dibeli dalam `Dus`/`Box`/`Karung` tetapi dijual eceran dalam `Pcs`/`Botol`.
+2. **Kerugian kedaluwarsa (*expired waste*):** tanpa pemantauan batch dan prioritas pengeluaran, modal kerja mudah terbuang.
+3. ***Overselling* lintas satuan:** satu SKU yang dijual dalam dua baris satuan berbeda berisiko melebihi stok layak jual.
+4. **Mutasi sulit diaudit:** pencatatan pembelian, penjualan, retur, dan opname terpisah-pisah.
 
-LAJUSTOK mengatasinya melalui:
+Solusi LAJUSTOK:
 - **Single Source of Truth berbasis batch** (tanpa field `stock` terpisah pada produk).
-- **FEFO (*First Expired, First Out*)** otomatis (*split-batch*) dengan perhitungan HPP/COGS per batch.
+- **FEFO (*First Expired, First Out*)** otomatis (*split-batch*) lengkap dengan HPP/COGS per batch.
 - **Validasi anti-overselling akumulatif** lintas baris dan satuan di Kasir.
-- **Kartu Stok permanen (*append-only immutable ledger*)** untuk melacak setiap mutasi.
-- **BI Copilot** read-only lintas modul (`Analisis AI` opsional via Cloudflare Pages Function + fallback deterministik `Analisis lokal`).
-- **Mode Demo tanpa login** dengan **Role Switcher** (`Pemilik`, `Kasir`, `Gudang`) untuk simulasi hak akses (RBAC).
+- **Kartu Stok permanen (*append-only ledger*)** untuk melacak setiap mutasi.
+- **BI Copilot read-only** lintas modul (`Analisis lokal` selalu aktif; `Analisis AI` opsional via Cloudflare Pages Function).
+- **Mode Demo tanpa login** dengan **Role Switcher** simulasi (`Pemilik`, `Kasir`, `Gudang`).
 
 ---
 
-## 2. Fitur Utama
+## 2. Alasan Pemilihan Kategori
 
-| No. | Fitur | Peran | Keterangan |
-| --- | --- | --- | --- |
-| 1 | **Dashboard Operasional** | Pemilik / Kasir / Gudang | 4 KPI adaptif sesuai RBAC (Omzet Bersih, Laba Kotor HPP batch yang disembunyikan dari Kasir, SKU Perlu Restock, Nilai Risiko ≤ 30 hari), grafik Omzet vs Laba (`7`/`14`/`30` hari), Prioritas FEFO dengan penjelasan ramah awam, dan Aktivitas Terbaru. |
-| 2 | **Katalog & Multi-Satuan** | Pemilik / Gudang *(Kasir read-only)* | Tabel sortable (desktop) ↔ kartu ringkas (mobile), pencarian & filter status, tambah/ubah/nonaktifkan SKU dengan validasi ketat, section **Satuan & konversi** sejajar lengkap dengan contoh (`1 Dus = 12 Pcs`), detail batch (`#1 Keluar dulu`, RBAC HPP), dan estimasi sisa hari stok. |
-| 3 | **Stok Masuk (PO) & Draft PO A4** | Pemilik / Gudang | Penerimaan PO dengan konversi satuan otomatis, normalisasi tanggal `DD/MM/YYYY` ↔ `YYYY-MM-DD`, pembersihan error per field, validasi inline `Jumlah`, tabel riwayat responsif penuh (termasuk `1024×768`), serta **Draft PO per Supplier** (salin WA PO & cetak A4 multipage). |
-| 4 | **Kasir / POS, Nota & Retur** | Pemilik / Kasir | Tombol `+` eksplisit `44×44px`, badge `Di keranjang: X`, pratinjau alokasi **FEFO split-batch** bernomor (`#1`, `#2`) dengan margin `%`, blokir overselling, **Nota `58mm` / `80mm` / `A4` (1 halaman)** + WhatsApp preview, serta **Riwayat & Retur** sebagian. |
-| 5 | **Kartu Stok, Batch & Stock Opname** | Pemilik / Gudang | Immutable ledger (`PO_MASUK`, `JUAL_KELUAR`, `RETUR_MASUK`, `RETUR_RUSAK`, `OPNAME_KOREKSI`, `WRITE_OFF`), filter SKU/jenis/peran/tanggal, karantina & *write-off* batch kedaluwarsa, serta rekonsiliasi fisik **Stock Opname**. |
-| 6 | **BI Copilot** | Semua Peran *(mengikuti RBAC)* | Asisten analisis read-only dengan **9 intent** (`business`, `inventory`, `supplier`, `expiry`, `sales`, `profit`, `recommendations`, `greeting`, `insufficient`), Numeric Grounding Guard, timeout fail-fast, serta badge sumber jujur (`Analisis AI` / `Analisis lokal`). |
-| 7 | **Mode Demo & Backup Portabel** | Semua Pengguna | Panduan **Mode Demo** (`0/3` → `3/3`) yang memverifikasi transaksi split-batch FEFO, blokir overselling, dan retur/opname dari ledger aktual, **Reset Demo**, Ekspor CSV (BOM UTF-8 + anti formula injection), serta Backup/Restore JSON (`schemaVersion: 1`). |
+**Kategori A: Business & Enterprise Digitalization**
+
+LAJUSTOK dipilih pada Kategori A karena mendigitalkan lima proses inti operasional bisnis ritel dan distributor UKM dalam satu sistem terpadu:
+1. **Pengendalian persediaan UKM:** menggantikan pencatatan manual dengan saldo stok dinamis berbasis batch aktif dan konversi multi-satuan bulat.
+2. **Pembelian dan penerimaan barang:** menghubungkan pemantauan *reorder point* (ROP) ke **Draft PO per Supplier** (format WhatsApp & cetak A4 multipage) serta pencatatan **Stok Masuk (PO)** yang otomatis membentuk batch baru.
+3. **Operasional kasir (POS):** mempercepat transaksi melalui tombol `+` (`44×44px`), pratinjau alokasi FEFO, blokir overselling, serta nota `58mm`/`80mm`/`A4` dan pesan WhatsApp.
+4. **Pengendalian risiko kedaluwarsa:** memisahkan batch layak jual dari batch kedaluwarsa, memberi peringatan ≤ 30 hari, serta menyediakan *write-off* beralasan.
+5. **Pelaporan dan analisis bisnis:** menyediakan Dashboard KPI adaptif RBAC, Kartu Stok permanen, Stock Opname, backup/restore JSON, ekspor CSV aman, dan BI Copilot berbasis data aktual.
 
 ---
 
-## 3. Teknologi & Arsitektur
+## 3. Alur Pengguna
 
-| Lapisan | Teknologi / Mekanisme | Status di Produksi |
-| --- | --- | --- |
+1. Pemilik membuka **Dashboard Operasional** untuk melihat KPI penjualan, stok perhatian, dan risiko kedaluwarsa.
+2. Pemilik atau Gudang memeriksa **Katalog & Multi-Satuan** beserta kondisi stok dan urutan batch (`#1 Keluar dulu`).
+3. Gudang melakukan penerimaan barang melalui **Stok Masuk (Pembelian / PO)** dengan konversi satuan otomatis.
+4. Sistem membuat batch baru berdasarkan tanggal kedaluwarsa dan HPP penerimaan, lalu mencatat mutasi `PO_MASUK`.
+5. Kasir memilih produk, satuan, dan jumlah pembelian pada **Kasir & Penjualan**.
+6. Sistem menghitung alokasi **FEFO** (*split-batch*) secara otomatis dan memblokir *overselling*.
+7. Kasir menyelesaikan pembayaran dan dapat mencetak **Nota** (`58mm`/`80mm`/`A4`) atau pratinjau **WhatsApp**.
+8. Mutasi penjualan otomatis tercatat permanen pada **Kartu Stok & Batch** (`JUAL_KELUAR`).
+9. Pemilik menggunakan **BI Copilot** untuk menganalisis omzet, margin, stok kritis, risiko kedaluwarsa, dan prioritas supplier.
+
+---
+
+## 4. Langkah Mencoba Alur Utama (Untuk Juri)
+
+### Skenario A — Alur Penjualan Lengkap & Verifikasi FEFO
+1. Buka website live: **https://lajustok.pages.dev/**.
+2. Pastikan **Dashboard Operasional** langsung terbuka tanpa login.
+3. Pilih menu **Kasir & Penjualan**.
+4. Cari produk yang tersedia (mis. `Kopi Arabika`).
+5. Tambahkan produk ke keranjang menggunakan tombol **`+`** (`44×44px`).
+6. Isi jumlah dan satuan pembelian (mis. `Pcs` atau `Dus`).
+7. Periksa pratinjau alokasi **FEFO** apabila produk membutuhkan *split-batch* (`#1`, `#2`).
+8. Klik checkout dan selesaikan pembayaran (opsional: buka **Nota** untuk preview `58mm`/`80mm`/`A4` atau WhatsApp).
+9. Buka menu **Kartu Stok & Batch**.
+10. Periksa tab **Riwayat Mutasi** — mutasi penjualan (`JUAL_KELUAR`) tercatat otomatis sesuai batch yang terpotong.
+
+### Skenario B — Mode Demo Interaktif (`0/3` → `3/3`)
+1. Klik tombol **Mode Demo** pada header aplikasi.
+2. Ikuti tiga skenario panduan terukur (transaksi *split-batch* FEFO, blokir *overselling*, dan retur/Stock Opname).
+3. Progres berpindah otomatis dari `0/3` hingga `3/3` berdasarkan mutasi aktual pada *ledger*.
+
+---
+
+## 5. Teknologi & Arsitektur
+
+| Lapisan | Teknologi / Mekanisme | Status di Deployment Demo |
+| :--- | :--- | :--- |
 | Frontend UI | React 19, TypeScript (`strict`), Vite 6, Tailwind CSS v4, Lucide React, Manrope + Geist Mono | **Aktif** |
 | Penyimpanan & Seed | Pure Demo Mode: JSON seed deterministik (`src/data/seedData.ts`) + `localStorage` (`lajustok_state_v1`) | **Aktif** |
-| Autentikasi & RBAC | `AuthProvider` statis (`status: 'sandbox'`, tanpa login/registrasi) + `RoleContext` (simulasi `Pemilik` / `Kasir` / `Gudang`) | **Aktif (Simulasi Lokal)** |
-| BI Copilot Hybrid | Cloudflare Pages Function (`functions/api/bi-copilot.ts`) dengan `GEMINI_API_KEY` server-side + fallback `Analisis lokal` (`src/services/biCopilotService.ts`) | **Opsional** *(AI eksternal bila key aktif; lokal selalu tersedia)* |
-| Referensi Cloud/Database | `@supabase/supabase-js`, `src/services/supabaseClient.ts`, `supabase/verify_rls.sql` | **Tidak Aktif** *(hanya referensi arsitektur repositori)* |
+| Autentikasi & RBAC | `AuthProvider` statis (`status: 'sandbox'`, tanpa login) + `RoleContext` (simulasi `Pemilik`/`Kasir`/`Gudang`) | **Simulasi Frontend** |
+| BI Copilot | `Analisis lokal` (`src/services/biCopilotService.ts`) + Cloudflare Pages Function (`functions/api/bi-copilot.ts`, opsional) | **Lokal Aktif / AI Opsional** |
+| Referensi Cloud/DB | `@supabase/supabase-js`, `src/services/supabaseClient.ts`, `supabase/verify_rls.sql` | **Tidak Aktif** *(tech debt / referensi masa depan)* |
 | Hosting | Cloudflare Pages (`https://lajustok.pages.dev/`) | **Aktif** |
+
+> Rincian diagram runtime dan batasan arsitektur tersedia di [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
 ---
 
-## 4. Cara Menjalankan Aplikasi Secara Lokal
+## 6. Hasil Pengujian CI Terbaru & Tabel Pengujian Fungsional
+
+### Ringkasan CI GitHub Actions (Node.js 20)
+
+- **CI Verification terbaru:** https://github.com/farhangunarso-prog/lajustok/actions/runs/51560592843
+  - TypeScript strict check (`tsc --noEmit`): **PASS**
+  - **Vitest (unit & integration):** **15/15 test files, 342/342 PASS**
+  - Production build (`vite build`): **PASS**
+  - **Playwright E2E (Chromium):** **18/18 PASS** pada **3 browser project/viewport profile** (`desktop-1440`, `laptop-1280`, `mobile-390`)
+- **Manual Responsive QA (terpisah dari Playwright E2E):** **5 viewport** (`360×800`, `390×844`, `768×1024`, `1366×768`, `1440×900`) — **PASS**
+
+### Tabel Pengujian Fungsional
+
+| No. | Fitur | Skenario Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
+| :---: | :--- | :--- | :--- | :--- | :---: |
+| 1 | **Dashboard** | Muat KPI, grafik tren `7`/`14`/`30` hr, Prioritas FEFO | Angka sinkron dengan ledger & batch aktif | Otomatis (Playwright E2E) & manual browser | **PASS** |
+| 2 | **Katalog** | Tambah, ubah, nonaktifkan, cari & filter SKU | Data tersimpan & SKU duplikat/invalid ditolak | Otomatis (Vitest `productCatalog.test.ts` + E2E) | **PASS** |
+| 3 | **Multi-satuan** | Konversi `Dus`/`Box` ↔ satuan dasar bulat | `1 Dus (12) + 5 Pcs = 17 Pcs`; faktor invalid ditolak | Otomatis (Vitest `inventoryEngine.test.ts`) | **PASS** |
+| 4 | **Stok masuk & PO** | Terima PO, normalisasi tanggal, & Draft PO per supplier | Batch baru & mutasi `PO_MASUK`; Draft PO tidak ubah stok | Otomatis (Vitest) & manual browser | **PASS** |
+| 5 | **Kasir** | Tambah item (`+`), ubah qty, checkout, cetak nota | Transaksi berhasil, nota `58mm`/`80mm`/`A4` rapi | Otomatis (Playwright E2E) & manual browser | **PASS** |
+| 6 | **Split-batch FEFO** | Jual qty melintasi 2 batch berbeda tanggal & HPP | Batch terdekat terpotong dulu, HPP per batch akurat | Otomatis (Vitest + Playwright E2E) | **PASS** |
+| 7 | **Anti-overselling** | Jual 2 baris SKU sama melebihi stok layak jual | Checkout ditolak atomik tanpa mutasi parsial | Otomatis (Vitest + Playwright E2E) | **PASS** |
+| 8 | **Retur** | Retur layak jual vs rusak, cegah over-return | `RETUR_MASUK` naikkan stok; `RETUR_RUSAK` tidak naik | Otomatis (Vitest + Playwright E2E) | **PASS** |
+| 9 | **Stock Opname** | Rekonsiliasi selisih `+`, `-`, `0` dengan alasan wajib | Mutasi `OPNAME_KOREKSI` tercatat; selisih tanpa alasan ditolak | Otomatis (Vitest + Playwright E2E) | **PASS** |
+| 10 | **Backup & restore** | Ekspor CSV aman, backup/restore JSON, & pulihkan JSON korup | Validasi skema ketat, `referenceDate` dinormalkan ke hari ini | Otomatis (Vitest `storage.test.ts` & `exportUtils.test.ts`) | **PASS** |
+| 11 | **Mode Demo** | Buka panduan `Mode Demo`, verifikasi `0/3` → `3/3`, Reset Demo | Progres terdeteksi dari ledger; reset mengembalikan seed | Otomatis (Vitest + Playwright E2E) | **PASS** |
+| 12 | **RBAC** | Ganti peran `Pemilik`, `Kasir`, `Gudang` | Modul & nominal HPP disembunyikan sesuai peran | Otomatis (Vitest + Playwright E2E) & manual browser | **PASS** |
+| 13 | **BI Copilot** | Query omzet, stok, expiry, supplier, RBAC, & premis salah | Jawaban grounded, tanpa halusinasi atau bocor HPP | Otomatis (Vitest: `biCopilot*`, `geminiProxy`) & audit manual 10 skenario live | **PASS** |
+| 14 | **Keyboard navigation** | Navigasi tablist (`ArrowLeft`/`ArrowRight`), `Escape` modal | Fokus, `aria-selected`, & penutupan modal bekerja | Otomatis (Playwright E2E Skenario 4) & manual tablist | **PASS** |
+| 15 | **Responsive desktop & mobile** | Audit layout tanpa overflow & FAB tidak tutup tombol `+` | 0 overflow; tab Kartu Stok wrap rapi di `360×800` | Otomatis (3 profil Playwright) & manual (5 viewport) | **PASS** |
+| 16 | **Validasi formulir** | Input harga/qty/tanggal/SKU invalid | Pesan error inline jelas & data korup ditolak | Otomatis (Vitest) & manual browser | **PASS** |
+
+---
+
+## 7. Cara Menjalankan & Menguji Secara Lokal
 
 Prasyarat: **Node.js ≥ 20** (workflow CI menggunakan **Node.js 20**).
 
 ```bash
-# 1. Clone repository dan masuk ke direktori proyek
+# 1. Clone dan instal dependensi
 git clone https://github.com/farhangunarso-prog/lajustok.git
 cd lajustok
-
-# 2. Instal dependensi
 npm ci
 
-# 3. Jalankan server pengembangan lokal
+# 2. Jalankan server pengembangan lokal
 npm run dev
-```
 
-Setelah server aktif, buka URL lokal yang ditampilkan Vite (biasanya `http://localhost:5173/`). Aplikasi langsung membuka Dashboard **tanpa login**. Klik tombol **Mode Demo** di header untuk mencoba alur utama (split-batch FEFO, blokir overselling, retur/opname, Draft PO A4, dan BI Copilot).
-
----
-
-## 5. Cara Menguji Aplikasi
-
-Jalankan perintah berikut secara berurutan dari root proyek:
-
-```bash
-# 1. Typecheck TypeScript (strict)
+# 3. Jalankan verifikasi lengkap
 npm run typecheck
-
-# 2. Unit & integration test (Vitest)
 npm test
-
-# 3. Production build (tsc build config + Vite)
 npm run build
-
-# 4. Instal browser Chromium untuk Playwright (cukup sekali)
 npx playwright install chromium
-
-# 5. End-to-End browser test terhadap build produksi
 npm run test:e2e
 ```
 
-Atau jalankan seluruh rangkaian verifikasi dalam satu perintah:
+---
 
-```bash
-npm run verify
+## 8. Struktur Repository & Tautan
+
+```text
+lajustok/
+├── src/                    # Source code React, domain engine, BI Copilot, state & unit tests
+├── functions/api/          # Cloudflare Pages Function opsional (proxy Gemini)
+├── e2e/                    # Playwright E2E specs (18 tes across 3 viewport profiles)
+├── supabase/               # Skrip SQL referensi (tidak aktif pada Pure Demo Mode)
+├── docs/
+│   ├── PANDUAN-PENGGUNAAN.md       # Panduan penggunaan aplikasi LAJUSTOK
+│   ├── PANDUAN-REPOSITORY-AXIS.md  # Panduan template repository panitia AXIS 2026
+│   ├── ARCHITECTURE.md             # Arsitektur runtime Pure Demo Mode
+│   ├── TESTING-REPORT.md           # Laporan pengujian rinci (Vitest, Playwright, manual QA)
+│   ├── SUBMISSION-SUMMARY.md       # Ringkasan karya submission
+│   ├── SUBMISSION-PDF.html         # Sumber HTML PDF submission
+│   └── LAJUSTOK-AXIS-2026.pdf      # Dokumen PDF 5 halaman
+├── .github/workflows/ci.yml
+└── README.md
 ```
-
-`npm run verify` menjalankan `tsc --noEmit && vitest run && npm run build && npm run test:e2e`.
-
-### Cara Membaca Hasil Pengujian
-- **Vitest (`npm test`):** periksa baris ringkasan `Test Files` dan `Tests` — seluruh berkas berstatus `✓` dan kode keluar `0` menandakan lulus.
-- **Playwright (`npm run test:e2e`):** menguji 6 skenario pada 3 profil viewport (`desktop-1440`, `laptop-1280`, `mobile-390`). Laporan visual HTML otomatis tersedia dengan membuka `playwright-report/index.html` bila diperlukan.
-- **GitHub Actions CI:** buka https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml → pilih run terbaru pada branch `main` → periksa status hijau pada langkah `Typecheck`, `Vitest`, `Build`, dan `Playwright E2E`, serta unduh artifact `playwright-report`.
-
----
-
-## 6. Ringkasan Hasil Pengujian Aktual
-
-Rincian lengkap setiap berkas dan skenario tersedia di [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md).
-
-| Lapisan | Berkas | Jumlah Kasus Uji Aktual | CI GitHub Actions (Node.js 20) | Lokal (Node.js `v26.12.1`) |
-| --- | --- | :---: | --- | --- |
-| **TypeScript (`tsc --noEmit`)** | Seluruh proyek | Strict typecheck | **PASS** *(PR #17 & `5f61f18`)* | **0 error** |
-| **Vitest (Unit & Integration)** | **15 berkas** | **340 tes** | **PASS** *(15 file, 340 tes)* | **331 lulus / 9 gagal**\* |
-| **Production Build (`vite build`)** | Seluruh proyek | Bundle produksi | **PASS** *(PR #17 & `5f61f18`)* | **PASS** |
-| **Playwright E2E (Chromium)** | **1 berkas** (`e2e/lajustok.spec.ts`) | **18 tes** (`6` skenario × `3` viewport) | **PASS** *(18/18 pada 3 viewport)* | *Tidak dijalankan ulang pada audit docs* |
-
-- **GitHub Actions CI PR #17 (`fix/bi-copilot-rbac-supplier-ux`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51547964278 (Node.js 20 — TypeScript PASS, Vitest **15 test files / 340 tests PASS**, Production build PASS, Playwright **18/18 PASS** pada 3 viewport).
-- **GitHub Actions CI `main` (pasca-merge PR #17, `5f61f18`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51548327804 (Node.js 20 — TypeScript PASS, Vitest **15 test files / 340 tests PASS**, Production build PASS, Playwright **18/18 PASS** pada 3 viewport).
-- **Keterbatasan cakupan E2E:** Unit/integration test (Vitest) terpisah dari Playwright E2E. Belum seluruh interaksi BI Copilot terbaru — termasuk indikator *loading* asinkron dan tombol `Coba lagi` saat request proxy gagal — tercakup oleh pengujian E2E otomatis.
-- \* **Catatan Lingkungan Lokal:** Node.js 20 tidak terpasang di mesin audit lokal (hanya Node.js `v26.12.1`). Sebanyak **14/15 berkas (331/331)** lulus secara lokal; hanya `src/utils/__tests__/storage.test.ts` (9 kasus) gagal akibat peringatan eksperimental Node.js 26 (`localStorage is not available because --localstorage-file was not provided`). Pada **CI GitHub Actions (Node.js 20)**, seluruh **15 berkas / 340 tes** berstatus **PASS**. Lihat detail di [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md).
-
----
-
-## 7. Batasan Sistem & Transparansi Demo Mode
-
-- **Data Simulasi Lokal:** 14 SKU bahan kafe & toko kue, 4 supplier, stok batch, dan 8 transaksi awal adalah **data simulasi/demo** yang tersimpan di `localStorage` browser (`lajustok_state_v1`). Gunakan **Reset Demo** kapan saja untuk mengembalikan kondisi awal.
-- **Tanpa Backend & Autentikasi Aktif:** Tidak ada login produksi, sinkronisasi lintas perangkat, maupun database cloud aktif pada Pure Demo Mode ini.
-- **Cakupan BI Copilot:** Hanya menganalisis data yang tercatat di LAJUSTOK. Biaya operasional (listrik, sewa, gaji), nama pelanggan terbesar, serta prediksi pasti di luar histori ditolak tanpa mengarang angka.
-- **Ketergantungan AI Eksternal (Opsional):** Jika `GEMINI_API_KEY` tidak dikonfigurasi atau layanan upstream terganggu, BI Copilot otomatis menggunakan `Analisis lokal` (deterministik).
-- **Skrip SQL Referensi:** Berkas `supabase/verify_rls.sql` dan dependensi `@supabase/supabase-js` disimpan sebagai referensi arsitektur opsional dan **belum dieksekusi** terhadap database produksi dalam Pure Demo Mode.
-
----
-
-## 8. Tautan Karya & Dokumentasi
 
 - **Live Production:** https://lajustok.pages.dev/
 - **Repository GitHub:** https://github.com/farhangunarso-prog/lajustok
-- **GitHub Actions CI:** https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml
-- **Laporan & Panduan Pengujian:** [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md)
-- **Arsitektur Sistem (Pure Demo Mode):** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
-- **Panduan Penggunaan:** [docs/PANDUAN-PENGGUNAAN.md](./docs/PANDUAN-PENGGUNAAN.md)
-- **Dokumen Submission (PDF 5 halaman):** [docs/LAJUSTOK-AXIS-2026.pdf](./docs/LAJUSTOK-AXIS-2026.pdf)
-- **Dokumen Ringkasan (HTML / Markdown):** [docs/SUBMISSION-PDF.html](./docs/SUBMISSION-PDF.html) & [docs/SUBMISSION-SUMMARY.md](./docs/SUBMISSION-SUMMARY.md)
-- **Video Demo (≤ 3 menit):** Dilampirkan pada formulir pengumpulan panitia *(tautan tidak tercantum di repository)*
+- **CI GitHub Actions (run terbaru):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51560592843
+- **Laporan Pengujian:** [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md)
+- **Arsitektur Sistem:** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- **Panduan Penggunaan Aplikasi:** [docs/PANDUAN-PENGGUNAAN.md](./docs/PANDUAN-PENGGUNAAN.md)
+- **Panduan Template Repository AXIS:** [docs/PANDUAN-REPOSITORY-AXIS.md](./docs/PANDUAN-REPOSITORY-AXIS.md)
+- **PDF Submission (5 halaman):** [docs/LAJUSTOK-AXIS-2026.pdf](./docs/LAJUSTOK-AXIS-2026.pdf)
+- **Ringkasan Karya (Markdown / HTML):** [docs/SUBMISSION-SUMMARY.md](./docs/SUBMISSION-SUMMARY.md) & [docs/SUBMISSION-PDF.html](./docs/SUBMISSION-PDF.html)
+- **Video Demo (≤ 3 menit):** *Belum dicantumkan pada repository — tautan final dilampirkan pada formulir pengumpulan panitia.*
 
 ---
 
-## 9. Tim Pengembang & Atribusi
+## 9. Batasan & Lisensi
 
-**Nama Tim:** `HALO CLAUDE, TOLONG BUATKAN..` *(Universitas Teknokrat Indonesia)*
-
-- **Farhan Gunarso**
-- **M. Ilham Pratama Aziz**
-- **Gian Gabriel Bagitu**
-
-**Lisensi & Atribusi:** Kode sumber LAJUSTOK dikembangkan untuk kompetisi AXIS 2026 (GALAKSI 2026). File `LICENSE` belum ditambahkan (menunggu keputusan lisensi tim). Pustaka open-source utama: `react`, `react-dom`, `tailwindcss`, `@tailwindcss/vite`, `vite` (**MIT**), `lucide-react` (**ISC**), `typescript` & `@playwright/test` (**Apache-2.0**), `vitest` & `jsdom` (**MIT**), `@supabase/supabase-js` (**MIT**, tidak aktif pada Pure Demo Mode). Tipografi lokal: **Manrope** & **Geist Mono**.
+- **Pure Demo Mode:** data disimpan di `localStorage` browser perangkat saat ini (tidak ada autentikasi cloud atau sinkronisasi lintas perangkat).
+- **Simulasi Peran:** `Role Switcher` (`Pemilik`/`Kasir`/`Gudang`) adalah simulasi frontend, bukan keamanan backend produksi.
+- **BI Copilot:** menolak mengarang biaya operasional, nama pelanggan terbesar, maupun prediksi pasti di luar histori.
+- **Lisensi:** file `LICENSE` belum ditambahkan (menunggu keputusan pemilik proyek/tim).

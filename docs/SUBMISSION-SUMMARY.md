@@ -1,8 +1,8 @@
 # Dokumen Ringkasan Karya — LAJUSTOK
 
 **AXIS 2026 | Frontend Development Competition | GALAKSI 2026**
-**Kategori:** A — Business & Enterprise Digitalization
-**Tim:** HALO CLAUDE, TOLONG BUATKAN..
+**Kategori:** Kategori A: Business & Enterprise Digitalization
+**Tim:** Halo Claude,Tolong Buatkan.
 **Anggota Tim:** Farhan Gunarso, M. Ilham Pratama Aziz, Gian Gabriel Bagitu
 **Perguruan Tinggi:** Universitas Teknokrat Indonesia
 **Live Demo:** https://lajustok.pages.dev/
@@ -66,16 +66,17 @@ Screenshot aktual yang disematkan pada `docs/LAJUSTOK-AXIS-2026-SUMMARY.pdf`:
 - **AI Copilot Opsional:** Cloudflare Pages Function (`functions/api/bi-copilot.ts`, `temperature: 0`, `maxOutputTokens: 700`, `maxAttempts: 1`) + fallback deterministik `Analisis lokal`.
 - **Hosting:** Cloudflare Pages (`https://lajustok.pages.dev/`).
 
-| Pemeriksaan | Hasil Aktual (CI GitHub Actions, Node.js 20) |
+| Pemeriksaan | Hasil Aktual |
 | --- | --- |
-| TypeScript (`tsc --noEmit`) | **PASS** |
-| Vitest (Unit & Integration) | **PASS (`15` test files, `340` tests)** |
+| TypeScript (`tsc --noEmit`) | **PASS** (0 error) |
+| Vitest (Unit & Integration, CI Node.js 20) | **PASS (`15/15` test files, `342/342` tests)** |
 | Production Build (`vite build`) | **PASS** |
-| Playwright E2E (Chromium) | **PASS (`18/18` pada `3` viewport)** |
+| Playwright E2E (Chromium, CI Node.js 20) | **PASS (`18/18` pada `3` profil viewport)** |
+| Manual Responsive QA (terpisah dari E2E) | **PASS (`5` viewport: `360×800`, `390×844`, `768×1024`, `1366×768`, `1440×900`)** |
 
-- **CI PR #17 (`fix/bi-copilot-rbac-supplier-ux`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51547964278
-- **CI `main` (pasca-merge PR #17, `5f61f18`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51548327804
-- **Catatan Cakupan:** Unit/integration test (Vitest) terpisah dari Playwright E2E. Belum seluruh interaksi BI Copilot terbaru — termasuk indikator *loading* asinkron dan tombol `Coba lagi` saat request proxy gagal — tercakup otomatis oleh E2E.
+- **CI GitHub Actions terbaru (Node.js 20):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51560592843
+- **Catatan Cakupan:** Unit/integration test (Vitest), Playwright E2E (3 profil), dan manual responsive QA (5 viewport) dicatat terpisah. Interaksi *loading* asinkron dan tombol `Coba lagi` BI Copilot saat proxy gagal belum tercakup otomatis oleh E2E.
+- **Blocker Video Demo:** tautan video demo (≤ 3 menit) belum tersedia di repository dan wajib ditambahkan sebelum pengumpulan final.
 
 ---
 

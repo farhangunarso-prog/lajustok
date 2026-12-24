@@ -12,7 +12,6 @@ import {
   TriangleAlert,
   Upload,
 } from 'lucide-react';
-import { PRODUCTION_AUTH_IMPLEMENTED } from '../../services/supabaseClient.ts';
 import { useAuth } from '../../state/AuthContext.tsx';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
@@ -311,10 +310,14 @@ export function SettingsModal({
                     Arsitektur Keamanan
                   </div>
                   <p className="mt-1.5 text-base font-extrabold text-ink">
-                    {PRODUCTION_AUTH_IMPLEMENTED ? 'Auth JWT + RLS Siap' : 'Lokal'}
+                    {storageMode === 'supabase' && supabaseConfigured
+                      ? 'Auth JWT + RLS Aktif'
+                      : 'Simulasi Peran Lokal'}
                   </p>
                   <p className="text-xs text-lavender-ink">
-                    {supabaseConfigured ? 'Koneksi Cloud aktif' : 'Fallback lokal otomatis saat offline'}
+                    {storageMode === 'supabase' && supabaseConfigured
+                      ? 'Koneksi Cloud aktif'
+                      : 'Autentikasi cloud tidak aktif · data tersimpan di localStorage browser'}
                   </p>
                 </div>
               </div>
