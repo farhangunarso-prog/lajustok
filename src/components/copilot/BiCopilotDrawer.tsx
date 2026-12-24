@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowUpRight,
   CalendarClock,
   Check,
@@ -551,16 +550,6 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
                         </div>
 
                         <div className="p-4 sm:p-5">
-                          {item.fallbackReason ? (
-                            <p
-                              role="status"
-                              className="mb-3 flex items-start gap-2 rounded-xl border border-[#FED7AA] bg-accent-soft px-3 py-2 text-xs font-medium text-[#B54708]"
-                            >
-                              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                              <span>{item.fallbackReason}</span>
-                            </p>
-                          ) : null}
-
                           <h3 className="text-[15px]/snug font-extrabold text-ink">
                             {item.headline}
                           </h3>

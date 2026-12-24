@@ -109,8 +109,8 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
       fetchImpl: async () => new Response('Server error', { status: 500 }),
     });
     expect(fail500.engineMode).toBe('local-rules');
-    expect(fail500.fallbackReason).toMatch(/Analisis lokal/i);
-    expect(fail500.fallbackReason).not.toMatch(/HTTP\s*50[0234]/i);
+    expect(fail500.provider).toBe('local-analytics');
+    expect(fail500.fallbackReason).toBeUndefined();
 
     const abortErr = new Error('The operation was aborted.');
     abortErr.name = 'AbortError';
@@ -122,7 +122,8 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
       },
     });
     expect(timeoutRes.engineMode).toBe('local-rules');
-    expect(timeoutRes.fallbackReason).toMatch(/batas waktu|timeout/i);
+    expect(timeoutRes.provider).toBe('local-analytics');
+    expect(timeoutRes.fallbackReason).toBeUndefined();
   });
 
   it('9 & 10. context terstruktur tidak membocorkan PII pelanggan & tidak memodifikasi state (read-only)', async () => {
@@ -188,7 +189,8 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
         ),
     });
     expect(resInvalid.provider).toBe('local-analytics');
-    expect(resInvalid.fallbackReason).toMatch(/88,50%/);
+    expect(resInvalid.fallbackReason).toBeUndefined();
+    expect(resInvalid.answer).not.toContain('88,50%');
 
     // Aman terhadap division by zero pada state tanpa transaksi
     const emptyState = { ...seed, transactions: [], returns: [] };
@@ -586,8 +588,9 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
         ),
     });
     expect(badDateRes.provider).toBe('local-analytics');
-    expect(badDateRes.fallbackReason).toContain('26 Desember 2026');
+    expect(badDateRes.fallbackReason).toBeUndefined();
     expect(badDateRes.summary).not.toContain('26 Desember 2026');
+    expect(badDateRes.answer).not.toContain('26 Desember 2026');
   });
 
   it('20. Stage 2 BUG-02: normalizes raw internal field names without breaking numbers or grammar', async () => {

@@ -2283,21 +2283,10 @@ export async function queryBiCopilot(
               }
             : {}),
         };
-      } catch (err) {
-        const rawMsg = err instanceof Error ? err.message : '';
-        const isTimeout = err instanceof Error && err.name === 'AbortError';
-        const reason = isTimeout
-          ? 'Koneksi ke layanan AI melebihi batas waktu. Menampilkan hasil dari Analisis lokal.'
-          : rawMsg.includes('tidak terverifikasi') ||
-              rawMsg.includes('tanggal di luar sumber waktu') ||
-              rawMsg.includes('field internal') ||
-              rawMsg.includes('JSON') ||
-              rawMsg.includes('Skema respons') ||
-              rawMsg.includes('NetworkError') ||
-              rawMsg.includes('Batas permintaan AI')
-            ? `${rawMsg} Menampilkan hasil dari Analisis lokal.`
-            : 'Layanan AI sedang tidak tersedia. Menampilkan hasil dari Analisis lokal.';
-        return buildLocalResponse(snapshot, query, options, reason, state);
+      } catch {
+        // Silent fallback: seluruh guard validasi tetap aktif dan menolak output Gemini yang gagal,
+        // namun detail diagnostik internal tidak pernah dikirim ke UI pengguna.
+        return buildLocalResponse(snapshot, query, options, undefined, state);
       } finally {
         clearTimeout(timer);
       }
