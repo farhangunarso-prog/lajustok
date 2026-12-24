@@ -879,11 +879,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Button
                   compact
                   onClick={() => setGuideOpen(true)}
-                  aria-label={`Panduan Uji 60 Detik, progres ${progress.completedCount} dari ${progress.totalCount}`}
+                  aria-label={`Mode Demo, progres ${progress.completedCount} dari ${progress.totalCount}`}
                   className="gap-1.5 px-2 sm:gap-2 sm:px-3"
                 >
                   <ListChecks aria-hidden="true" className="size-4 text-lavender-ink" />
-                  <span className="hidden lg:inline">Panduan Uji 60 Detik</span>
+                  <span className="hidden lg:inline">Mode Demo</span>
                   <span className="rounded-md bg-lavender-soft px-1.5 py-0.5 text-xs font-bold text-lavender-ink ring-1 ring-[#DDD6FE]">
                     {progress.completedCount}/{progress.totalCount}
                   </span>
@@ -1164,7 +1164,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ConfirmDialog
         open={confirmReset}
         title="Reset data demo?"
-        message="Seluruh perubahan (transaksi, retur, stok masuk, opname, produk baru, dan progres Uji 60 Detik) akan dihapus dan data kembali ke seed awal. Tindakan ini tidak dapat dibatalkan."
+        message="Seluruh perubahan (transaksi, retur, stok masuk, opname, produk baru, dan progres Mode Demo) akan dihapus dan data kembali ke data awal. Tindakan ini tidak dapat dibatalkan."
         confirmLabel="Ya, reset demo"
         tone="danger"
         onConfirm={handleReset}

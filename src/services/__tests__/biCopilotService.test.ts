@@ -109,7 +109,8 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
       fetchImpl: async () => new Response('Server error', { status: 500 }),
     });
     expect(fail500.engineMode).toBe('local-rules');
-    expect(fail500.fallbackReason).toMatch(/HTTP 500/);
+    expect(fail500.fallbackReason).toMatch(/Analisis lokal/i);
+    expect(fail500.fallbackReason).not.toMatch(/HTTP\s*50[0234]/i);
 
     const abortErr = new Error('The operation was aborted.');
     abortErr.name = 'AbortError';
@@ -121,7 +122,7 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
       },
     });
     expect(timeoutRes.engineMode).toBe('local-rules');
-    expect(timeoutRes.fallbackReason).toMatch(/timeout/i);
+    expect(timeoutRes.fallbackReason).toMatch(/batas waktu|timeout/i);
   });
 
   it('9 & 10. context terstruktur tidak membocorkan PII pelanggan & tidak memodifikasi state (read-only)', async () => {

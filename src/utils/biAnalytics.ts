@@ -89,6 +89,18 @@ export interface BiRecommendation {
  * Structured BI Context Snapshot: hanya memuat agregasi relevan & terverifikasi
  * (TIDAK pernah mengirim dump database mentah atau data PII pelanggan ke model eksternal).
  */
+export interface BiSupplierSummary {
+  readonly supplierId: string;
+  readonly name: string;
+  readonly phone: string;
+  readonly leadTimeDays: number;
+  readonly activeSkuCount: number;
+  readonly lowStockSkuCount: number;
+  readonly suggestedPoItems: number;
+  readonly suggestedPoCost: number;
+  readonly purchaseOrderCount: number;
+}
+
 export interface BiContextSnapshot {
   readonly referenceDate: string;
   readonly periodDays: BiPeriodDays;
@@ -103,6 +115,12 @@ export interface BiContextSnapshot {
     readonly overstockItems: readonly BiInventoryItem[];
     readonly totalRestockEstimate: number;
     readonly suggestedPoSupplierCount: number;
+  };
+  readonly suppliers: {
+    readonly totalSuppliers: number;
+    readonly totalPurchaseOrders: number;
+    readonly items: readonly BiSupplierSummary[];
+    readonly priorityRestockSuppliers: readonly BiSupplierSummary[];
   };
   readonly expiry: {
     readonly expiredBatches: readonly BiExpiryBatchItem[];
@@ -392,6 +410,52 @@ export function buildBiContextSnapshot(
     .filter((wo) => wo.businessDate >= current.startDate && wo.businessDate <= referenceDate)
     .reduce((sum, wo) => sum + wo.lossValue, 0);
 
+  // Supplier & procurement intelligence (read-only dari state.suppliers, purchaseOrders, suggestedOrdersBySupplier)
+  const suggestedGroupBySupplier = new Map(
+    metrics.suggestedOrdersBySupplier.map((g) => [g.supplierId, g]),
+  );
+  const activeSkuCountBySupplier = new Map<string, number>();
+  const lowStockCountBySupplier = new Map<string, number>();
+  for (const product of activeProducts) {
+    activeSkuCountBySupplier.set(
+      product.supplierId,
+      (activeSkuCountBySupplier.get(product.supplierId) ?? 0) + 1,
+    );
+    if (metrics.byProduct.get(product.id)?.isBelowReorderPoint) {
+      lowStockCountBySupplier.set(
+        product.supplierId,
+        (lowStockCountBySupplier.get(product.supplierId) ?? 0) + 1,
+      );
+    }
+  }
+  const poCountBySupplier = new Map<string, number>();
+  for (const po of state.purchaseOrders) {
+    poCountBySupplier.set(po.supplierId, (poCountBySupplier.get(po.supplierId) ?? 0) + 1);
+  }
+  const supplierItems: BiSupplierSummary[] = state.suppliers
+    .map((sup) => {
+      const grp = suggestedGroupBySupplier.get(sup.id);
+      return {
+        supplierId: sup.id,
+        name: sup.name,
+        phone: sup.phone,
+        leadTimeDays: sup.leadTimeDays,
+        activeSkuCount: activeSkuCountBySupplier.get(sup.id) ?? 0,
+        lowStockSkuCount: lowStockCountBySupplier.get(sup.id) ?? 0,
+        suggestedPoItems: grp?.items.length ?? 0,
+        suggestedPoCost: grp?.totalEstimatedCost ?? 0,
+        purchaseOrderCount: poCountBySupplier.get(sup.id) ?? 0,
+      };
+    })
+    .toSorted(
+      (a, b) =>
+        b.lowStockSkuCount - a.lowStockSkuCount ||
+        b.suggestedPoCost - a.suggestedPoCost ||
+        a.leadTimeDays - b.leadTimeDays ||
+        a.name.localeCompare(b.name, 'id-ID'),
+    );
+  const priorityRestockSuppliers = supplierItems.filter((s) => s.suggestedPoItems > 0);
+
   const paymentMix = Array.from(paymentCounts.entries())
     .map(([method, count]) => ({
       method: method === 'TUNAI' ? 'Tunai' : method === 'QRIS' ? 'QRIS' : 'Transfer',
@@ -492,6 +556,12 @@ export function buildBiContextSnapshot(
       overstockItems,
       totalRestockEstimate,
       suggestedPoSupplierCount: metrics.suggestedOrdersBySupplier.length,
+    },
+    suppliers: {
+      totalSuppliers: state.suppliers.length,
+      totalPurchaseOrders: state.purchaseOrders.length,
+      items: supplierItems,
+      priorityRestockSuppliers,
     },
     expiry: {
       expiredBatches,

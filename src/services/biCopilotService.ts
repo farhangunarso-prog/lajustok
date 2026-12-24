@@ -11,6 +11,7 @@ export type BiIntent =
   | 'greeting'
   | 'business'
   | 'inventory'
+  | 'supplier'
   | 'expiry'
   | 'sales'
   | 'profit'
@@ -318,16 +319,18 @@ export function detectTemporalOverride(
 }
 
 const SALES_RE =
-  /terlaris|paling laris|\blaris\b|\blaku\b|\btop\b|kategori|lambat|\bslow\b|tidak bergerak|(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|pola|kontribusi penjualan|penjualan terbesar|produk terbesar|berkontribusi/;
-const PROFIT_RE = /margin|laba|untung|profit|hpp|cogs|harga pokok|biaya pokok|modal barang|rugi|menurun|turun|write-off/;
+  /terlaris|paling laris|\blaris\b|\blaku\b|\btop\b|kategori|lambat|\bslow\b|tidak bergerak|(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|pola|kontribusi penjualan|penjualan terbesar|produk terbesar|berkontribusi|paling sering dibeli|perlu dipromosikan|promosi|penjualan tinggi|dead stock|kurang laku|evaluasi produk/;
+const PROFIT_RE = /margin|laba|untung|profit|\bcuan\b|hpp|cogs|harga pokok|biaya pokok|modal barang|rugi|menurun|turun|write-off|keuntungan|paling menguntungkan|profitabilitas/;
 const EXPIRY_RE =
-  /kedaluwarsa|expired|exp\b|fefo|karantina|basi|rusak|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas)|bagaimana.*batch|aturan.*batch|pemilihan batch/;
+  /kedaluwarsa|expired|exp\b|fefo|karantina|basi|rusak|rotasi stok|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas)|bagaimana.*batch|aturan.*batch|pemilihan batch|analisis batch|cek batch/;
+const SUPPLIER_RE =
+  /supplier|pemasok|lead\s*time|pengadaan|purchase order|draf po|draft po|status po|riwayat pengadaan|anggaran.*(?:pengadaan|pembelian|po|restock)|biaya pengadaan|estimasi biaya|prioritas pembelian/;
 const INVENTORY_RE =
-  /restock|(?:di)?pesan ulang|order ulang|kondisi stok|status stok|stok(?:nya)?\s+(?:paling )?(?:rendah|kritis|terendah|sedikit)|paling sedikit|nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan|batas (?:aman|minimum)|di bawah minimum|stockout|kehabisan stok|hampir habis|menipis|habis|reorder|rop|overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk|perputaran|beli lagi|po\b/;
+  /restock|(?:di)?pesan ulang|order ulang|kondisi stok|status stok|kondisi persediaan|persediaan saat ini|jumlah stok|stok kosong|stok habis|sisa stok|stok(?:nya)?\s+(?:paling |mau |hampir )?(?:rendah|kritis|terendah|sedikit|habis)|paling sedikit|nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan|batas (?:aman|minimum)|di bawah minimum|stockout|kehabisan stok|hampir habis|mau habis|menipis|habis|reorder|rop|overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|stok(?:nya)?\s+banyak|menumpuk|perputaran|beli lagi|dead stock|\bpo\b/;
 const RECOMMENDATIONS_RE =
-  /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|masalah utama|fokus utama|area perbaikan|evaluasi operasional/;
+  /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|risiko operasional|masalah utama|masalah terbesar|fokus utama|area perbaikan|evaluasi operasional|evaluasi kondisi|benahi|perlu diperbaiki|perlu dievaluasi|prioritas terbaik/;
 const BUSINESS_RE =
-  /omzet|penjualan|performa|ringkasan|tren|bulan\s+(?:ini|berjalan|lalu|kemarin|sebelumnya)|sebulan\s+terakhir|30\s*hari|14\s*hari|7\s*hari|minggu ini|tahun\s+(?:ini|berjalan)|selama\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|pendapatan|revenue|(?:jumlah|total)\s+transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b/;
+  /omzet|penjualan|performa|ringkasan|tren|bulan\s+(?:ini|berjalan|lalu|kemarin|sebelumnya)|sebulan\s+terakhir|30\s*hari|14\s*hari|7\s*hari|minggu ini|tahun\s+(?:ini|berjalan)|selama\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|pendapatan|revenue|(?:jumlah|total|riwayat)\s+transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|kondisi saat ini|gimana kondisi|keseluruhan|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b|performa keuangan/;
 
 interface GreetingMatch {
   readonly isPureGreeting: boolean;
@@ -443,9 +446,16 @@ export function detectBiIntents(rawQuery: string): readonly BiIntent[] {
   }
   const intents: BiIntent[] = [];
   if (EXPIRY_RE.test(q)) intents.push('expiry');
+  const hasSupplier = SUPPLIER_RE.test(q);
+  const hasInventory = INVENTORY_RE.test(q);
+  const asksWhichItemToReorder =
+    /(?:barang|produk|sku)\s+(?:apa|mana)/.test(q) &&
+    /(?:restock|(?:di)?pesan ulang|order ulang|habis|menipis|kritis|batas (?:aman|minimum))/.test(q);
+  if (hasSupplier && !asksWhichItemToReorder) intents.push('supplier');
   if (SALES_RE.test(q)) intents.push('sales');
   if (PROFIT_RE.test(q)) intents.push('profit');
-  if (INVENTORY_RE.test(q)) intents.push('inventory');
+  if (hasInventory) intents.push('inventory');
+  if (hasSupplier && asksWhichItemToReorder) intents.push('supplier');
   if (RECOMMENDATIONS_RE.test(q)) intents.push('recommendations');
   if (BUSINESS_RE.test(q)) intents.push('business');
   if (
@@ -1103,6 +1113,16 @@ function buildLocalResponse(
           );
           addMetricOnce({ label: 'Laba Kotor', value: formatRupiah(b.grossProfit), tone: b.grossProfit >= 0 ? 'success' : 'danger' });
         }
+      } else if (partIntent === 'supplier') {
+        const ps = snapshot.suppliers.priorityRestockSuppliers;
+        if (ps.length > 0) {
+          sections.push(
+            `Prioritas supplier: ${ps[0]!.name} (${formatInteger(ps[0]!.lowStockSkuCount)} SKU menipis, est. PO ${formatRupiah(ps[0]!.suggestedPoCost)}, lead time ${formatInteger(ps[0]!.leadTimeDays)} hari).`,
+          );
+          addMetricOnce({ label: 'Supplier PO', value: formatInteger(ps.length), tone: 'warning' });
+        } else {
+          sections.push(`Tidak ada supplier yang memerlukan PO mendesak saat ini (${formatInteger(snapshot.suppliers.totalSuppliers)} supplier terdaftar).`);
+        }
       } else if (partIntent === 'expiry') {
         const exp = snapshot.expiry.expiredBatches.length;
         const soon = snapshot.expiry.expiringSoonBatches.length;
@@ -1399,6 +1419,67 @@ function buildLocalResponse(
         })),
       ],
       notes: ['Copilot bersifat read-only. Gunakan tombol Buat Draf PO pada Dashboard untuk menindaklanjuti restock.'],
+    }, [], greetingPrefix);
+  }
+
+  if (intent === 'supplier') {
+    const sup = snapshot.suppliers;
+    const priorityList = sup.priorityRestockSuppliers;
+    const isBudgetQuery = /anggaran|biaya pengadaan|estimasi biaya|terbatas/.test(qNormalized);
+    const isLeadTimeQuery = /lead\s*time|lama kirim|estimasi kirim/.test(qNormalized);
+    const isPoHistoryQuery = /riwayat pengadaan|status po/.test(qNormalized);
+    const totalPoEst = snapshot.inventory.totalRestockEstimate;
+
+    if (isBudgetQuery && priorityList.length > 0) {
+      const topSup = priorityList[0]!;
+      return finalizeResponse({
+        ...base,
+        headline: `Prioritas anggaran pengadaan: ${topSup.name} (${formatRupiah(topSup.suggestedPoCost)})`,
+        summary: `Dengan anggaran terbatas, prioritaskan ${formatInteger(priorityList.length)} supplier yang memiliki SKU di bawah batas minimum (total estimasi ${formatRupiah(totalPoEst)}). Mulai dari ${topSup.name} (${formatInteger(topSup.lowStockSkuCount)} SKU kritis, lead time ${formatInteger(topSup.leadTimeDays)} hari).`,
+        metrics: [
+          { label: 'Total Est. PO', value: formatRupiah(totalPoEst), tone: 'brand' },
+          { label: 'Supplier Prioritas', value: formatInteger(priorityList.length), tone: 'danger' },
+          { label: 'Total PO Tercatat', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
+        ],
+        items: priorityList.slice(0, 5).map((s, idx) => ({
+          title: `#${idx + 1} ${s.name}`,
+          detail: `${formatInteger(s.lowStockSkuCount)} SKU menipis · estimasi PO ${formatRupiah(s.suggestedPoCost)} · lead time ${formatInteger(s.leadTimeDays)} hari · ${s.phone}.`,
+          badge: `Est. ${formatRupiah(s.suggestedPoCost)}`,
+          tone: idx === 0 ? 'danger' : 'warning',
+        })),
+        notes: ['Gunakan fitur Draf PO per supplier untuk menyesuaikan jumlah pesanan sesuai anggaran.'],
+      }, [], greetingPrefix);
+    }
+
+    const displayList = priorityList.length > 0 && !isLeadTimeQuery && !isPoHistoryQuery
+      ? priorityList
+      : sup.items;
+
+    return finalizeResponse({
+      ...base,
+      headline: isPoHistoryQuery
+        ? `Tercatat ${formatInteger(sup.totalPurchaseOrders)} Purchase Order dari ${formatInteger(sup.totalSuppliers)} supplier`
+        : priorityList.length > 0
+          ? `${formatInteger(priorityList.length)} supplier prioritas restock (${formatRupiah(totalPoEst)})`
+          : `${formatInteger(sup.totalSuppliers)} supplier aktif · belum ada kebutuhan PO mendesak`,
+      summary: isLeadTimeQuery
+        ? `Rata-rata dan daftar estimasi waktu pengiriman (lead time) dari ${formatInteger(sup.totalSuppliers)} supplier terdaftar ditampilkan di bawah ini.`
+        : priorityList.length > 0
+          ? `Supplier dengan kebutuhan restock terbesar adalah ${priorityList[0]!.name} (${formatInteger(priorityList[0]!.lowStockSkuCount)} SKU di bawah batas minimum, estimasi ${formatRupiah(priorityList[0]!.suggestedPoCost)}, lead time ${formatInteger(priorityList[0]!.leadTimeDays)} hari).`
+          : `Seluruh SKU aktif pada ${formatInteger(sup.totalSuppliers)} supplier saat ini berada di atas batas reorder point.`,
+      metrics: [
+        { label: 'Total Supplier', value: formatInteger(sup.totalSuppliers), tone: 'brand' },
+        { label: 'Perlu Restock', value: formatInteger(priorityList.length), tone: priorityList.length > 0 ? 'warning' : 'success' },
+        { label: 'Est. Total PO', value: formatRupiah(totalPoEst), tone: 'neutral' },
+        { label: 'Riwayat PO', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
+      ],
+      items: displayList.slice(0, 6).map((s) => ({
+        title: s.name,
+        detail: `${formatInteger(s.activeSkuCount)} SKU aktif · ${formatInteger(s.lowStockSkuCount)} menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${formatInteger(s.purchaseOrderCount)} PO tercatat${s.suggestedPoCost > 0 ? ` · est. PO ${formatRupiah(s.suggestedPoCost)}` : ''}.`,
+        badge: s.lowStockSkuCount > 0 ? `${formatInteger(s.lowStockSkuCount)} perlu PO` : `${formatInteger(s.leadTimeDays)} hr kirim`,
+        tone: s.lowStockSkuCount > 0 ? 'danger' : 'neutral',
+      })),
+      notes: ['Data supplier dan estimasi biaya PO diturunkan langsung dari katalog produk dan reorder point aktif.'],
     }, [], greetingPrefix);
   }
 
@@ -1747,16 +1828,13 @@ export async function queryBiCopilot(
         });
 
         if (res.status === 429) {
-          throw new Error('Batas permintaan AI tercapai (HTTP 429).');
+          throw new Error('Batas permintaan AI sementara tercapai.');
         }
-        if (res.status === 503) {
-          throw new Error('Layanan AI sementara tidak tersedia (HTTP 503).');
-        }
-        if (res.status === 502 || res.status === 504) {
-          throw new Error(`Layanan AI mengalami gangguan sementara (HTTP ${res.status}).`);
+        if (res.status === 503 || res.status === 502 || res.status === 504) {
+          throw new Error('Layanan AI sedang tidak tersedia.');
         }
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          throw new Error('Layanan AI tidak dapat merespons saat ini.');
         }
 
         let data: Record<string, unknown>;
@@ -1859,10 +1937,19 @@ export async function queryBiCopilot(
             : {}),
         };
       } catch (err) {
-        const reason =
-          err instanceof Error && err.name === 'AbortError'
-            ? 'Koneksi Gemini timeout. Menampilkan Local Analytics (Rule-Based).'
-            : `${err instanceof Error ? err.message : 'Layanan AI tidak tersedia.'} Menampilkan Local Analytics (Rule-Based).`;
+        const rawMsg = err instanceof Error ? err.message : '';
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        const reason = isTimeout
+          ? 'Koneksi ke layanan AI melebihi batas waktu. Menampilkan hasil dari Analisis lokal.'
+          : rawMsg.includes('tidak terverifikasi') ||
+              rawMsg.includes('tanggal di luar sumber waktu') ||
+              rawMsg.includes('field internal') ||
+              rawMsg.includes('JSON') ||
+              rawMsg.includes('Skema respons') ||
+              rawMsg.includes('NetworkError') ||
+              rawMsg.includes('Batas permintaan AI')
+            ? `${rawMsg} Menampilkan hasil dari Analisis lokal.`
+            : 'Layanan AI sedang tidak tersedia. Menampilkan hasil dari Analisis lokal.';
         return buildLocalResponse(snapshot, query, options, reason, state);
       } finally {
         clearTimeout(timer);

@@ -33,3 +33,10 @@ Thumbs.db
 .trae/
 skills-lock.json
 /data/
+
+# Laporan internal kerja/audit/evaluasi (simpan lokal, jangan di-commit ke repository publik)
+/BI_COPILOT_*_REPORT.md
+/LAJUSTOK_*_REPORT.md
+/LAJUSTOK_*_MATRIX.md
+/LAJUSTOK_*_AUDIT.md
+/LAJUSTOK_STAGE_*.md

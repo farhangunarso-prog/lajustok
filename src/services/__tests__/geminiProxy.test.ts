@@ -211,7 +211,8 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       fetchImpl: async () => new Response('rate limit', { status: 429 }),
     });
     expect(f429.provider).toBe('local-analytics');
-    expect(f429.fallbackReason).toMatch(/429/);
+    expect(f429.fallbackReason).toMatch(/batas permintaan/i);
+    expect(f429.fallbackReason).not.toMatch(/HTTP\s*429/i);
 
     const fBadSchema = await queryBiCopilot(seed, 'Omzet?', 30, {
       ...OWNER_OPTS,
@@ -406,7 +407,8 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(f503.provider).toBe('local-analytics');
     expect(f503.mode).toBe('rule-based');
     expect(f503.answer).toContain(formatRupiah(kpi.totalRevenue));
-    expect(f503.fallbackReason).toMatch(/503/);
+    expect(f503.fallbackReason).toMatch(/Analisis lokal/i);
+    expect(f503.fallbackReason).not.toMatch(/HTTP\s*50[234]/i);
 
     // 502 -> Local Analytics with exact revenue & 1 fetch call
     let calls502 = 0;
@@ -421,7 +423,8 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(calls502).toBe(1);
     expect(f502.provider).toBe('local-analytics');
     expect(f502.answer).toContain(formatRupiah(kpi.totalRevenue));
-    expect(f502.fallbackReason).toMatch(/502/);
+    expect(f502.fallbackReason).toMatch(/Analisis lokal/i);
+    expect(f502.fallbackReason).not.toMatch(/HTTP\s*50[234]/i);
 
     // Timeout -> Local Analytics cleanly without hanging
     const fTimeout = await queryBiCopilot(seed, 'Bagaimana performa penjualan 30 hari terakhir?', 30, {
@@ -438,7 +441,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
         }),
     });
     expect(fTimeout.provider).toBe('local-analytics');
-    expect(fTimeout.fallbackReason).toMatch(/timeout/i);
+    expect(fTimeout.fallbackReason).toMatch(/batas waktu|timeout/i);
     expect(fTimeout.answer).toContain(formatRupiah(kpi.totalRevenue));
 
     // Pertanyaan tidak didukung fallback saat upstream 503 -> isInsufficientData=true & tidak mengarang angka
@@ -449,7 +452,8 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     });
     expect(fUnsupported.provider).toBe('local-analytics');
     expect(fUnsupported.isInsufficientData).toBe(true);
-    expect(fUnsupported.fallbackReason).toMatch(/503/);
+    expect(fUnsupported.fallbackReason).toMatch(/Analisis lokal/i);
+    expect(fUnsupported.fallbackReason).not.toMatch(/HTTP\s*50[234]/i);
   });
 
   it('Stage 2: proxy membersihkan nama field internal & mengirim instruksi tanggal/ranking eksplisit ke Gemini', async () => {

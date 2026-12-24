@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Plus, TriangleAlert } from 'lucide-react';
+import { Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useInventory } from '../../state/InventoryContext.tsx';
 import type { Product, ProductDraft } from '../../types/inventory.ts';
 import { addProduct, getUsedUnitNames, productHasHistory, updateProduct } from '../../utils/inventoryEngine.ts';
@@ -200,7 +200,7 @@ function ProductFormBody({ product, onDone }: { product: Product | null; onDone:
         </SelectField>
       </div>
 
-      <fieldset className="flex flex-col gap-3 rounded-xl border border-border bg-[#FAFAFE] p-3.5">
+      <fieldset className="flex flex-col gap-2.5 rounded-xl border border-border bg-[#FAFAFE] p-3">
         <legend className="px-1.5 text-sm font-bold text-ink">Satuan &amp; konversi</legend>
         <TextField
           label="Satuan dasar (terkecil)"
@@ -214,40 +214,56 @@ function ProductFormBody({ product, onDone }: { product: Product | null; onDone:
         {errors.secondaryUnits ? <p className="text-sm font-medium text-danger-ink">{errors.secondaryUnits}</p> : null}
         {form.units.map((unit, index) => {
           const used = usedUnits.has(unit.unitName);
+          const trimmedUnit = unit.unitName.trim();
+          const trimmedBase = form.baseUnit.trim();
+          const parsedFactor = parseInteger(unit.factor);
+          const hasExample = trimmedUnit.length > 0 && trimmedBase.length > 0 && Number.isInteger(parsedFactor) && parsedFactor > 1;
           return (
-            <div key={unit.key} className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
-              <TextField
-                label={`Satuan sekunder ${index + 1}`}
-                value={unit.unitName}
-                disabled={used}
-                error={unitErr(index, 'unitName')}
-                onChange={(e) => patchUnit(unit.key, { unitName: e.target.value })}
-              />
-              <IntegerField
-                label={`Isi per ${unit.unitName.trim() || 'satuan'} (${form.baseUnit.trim() || 'dasar'})`}
-                value={unit.factor}
-                disabled={used}
-                error={unitErr(index, 'factorToBase')}
-                hint={used ? 'Terkunci: sudah dipakai di riwayat.' : 'Bilangan bulat > 1'}
-                onValueChange={(next) => patchUnit(unit.key, { factor: next })}
-              />
-              <div className="pt-7">
-                <Button
-                  compact
-                  variant="ghost"
+            <div key={unit.key} className="flex flex-col gap-1 border-t border-[#EFEFF6] pt-2.5 first:border-t-0 first:pt-0">
+              <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <TextField
+                  label={`Satuan sekunder ${index + 1}`}
+                  value={unit.unitName}
                   disabled={used}
-                  aria-label={`Hapus satuan sekunder ${index + 1}`}
-                  onClick={() => removeUnit(unit.key)}
-                >
-                  Hapus
-                </Button>
+                  error={unitErr(index, 'unitName')}
+                  onChange={(e) => patchUnit(unit.key, { unitName: e.target.value })}
+                />
+                <IntegerField
+                  label={`Isi per ${trimmedUnit || 'satuan'} (${trimmedBase || 'dasar'})`}
+                  value={unit.factor}
+                  disabled={used}
+                  error={unitErr(index, 'factorToBase')}
+                  hint={used ? 'Terkunci: sudah dipakai di riwayat.' : 'Bilangan bulat > 1'}
+                  onValueChange={(next) => patchUnit(unit.key, { factor: next })}
+                />
+                <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:mt-6 sm:justify-end">
+                  <p className="text-xs font-medium text-[#5B5B73] sm:hidden">
+                    {hasExample ? `1 ${trimmedUnit} = ${parsedFactor} ${trimmedBase}` : ''}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={used}
+                    aria-label={`Hapus satuan sekunder ${index + 1}`}
+                    title={used ? 'Terkunci karena sudah dipakai di riwayat' : `Hapus satuan sekunder ${index + 1}`}
+                    onClick={() => removeUnit(unit.key)}
+                    className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-transparent px-2.5 text-xs font-semibold text-[#5B5B73] transition-colors hover:border-[#FBCACA] hover:bg-danger-soft hover:text-danger-ink disabled:cursor-not-allowed disabled:opacity-40 sm:w-11 sm:px-0"
+                  >
+                    <Trash2 aria-hidden="true" className="size-4" />
+                    <span className="sm:sr-only">Hapus</span>
+                  </button>
+                </div>
               </div>
+              {hasExample ? (
+                <p className="hidden text-xs font-medium text-[#5B5B73] sm:block">
+                  Konversi: <strong className="text-ink">1 {trimmedUnit} = {parsedFactor} {trimmedBase}</strong>
+                </p>
+              ) : null}
             </div>
           );
         })}
         {form.units.length < MAX_SECONDARY_UNITS ? (
-          <div>
-            <Button compact onClick={addUnit}>
+          <div className="pt-0.5">
+            <Button compact variant="ghost" onClick={addUnit} className="text-sidebar hover:text-ink">
               <Plus aria-hidden="true" className="size-4" />
               Tambah satuan sekunder
             </Button>
