@@ -199,7 +199,9 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
 
     expect(res.provider).toBe('local-analytics');
     expect(res.mode).toBe('rule-based');
-    expect(res.fallbackReason).toMatch(/tidak terverifikasi/i);
+    expect(res.fallbackReason).toBeUndefined();
+    expect(res.answer).not.toContain('Rp999.999.000');
+    expect(res.answer).not.toContain('88,5%');
   });
 
   it('fallback bersih pada HTTP 429, invalid schema, invalid JSON, & network error', async () => {
@@ -211,8 +213,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       fetchImpl: async () => new Response('rate limit', { status: 429 }),
     });
     expect(f429.provider).toBe('local-analytics');
-    expect(f429.fallbackReason).toMatch(/batas permintaan/i);
-    expect(f429.fallbackReason).not.toMatch(/HTTP\s*429/i);
+    expect(f429.fallbackReason).toBeUndefined();
 
     const fBadSchema = await queryBiCopilot(seed, 'Omzet?', 30, {
       ...OWNER_OPTS,
@@ -220,7 +221,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       fetchImpl: async () => new Response(JSON.stringify({ wrong: true }), { status: 200 }),
     });
     expect(fBadSchema.provider).toBe('local-analytics');
-    expect(fBadSchema.fallbackReason).toMatch(/Skema respons/i);
+    expect(fBadSchema.fallbackReason).toBeUndefined();
 
     const fBadJson = await queryBiCopilot(seed, 'Omzet?', 30, {
       ...OWNER_OPTS,
@@ -228,7 +229,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       fetchImpl: async () => new Response('not json at all', { status: 200 }),
     });
     expect(fBadJson.provider).toBe('local-analytics');
-    expect(fBadJson.fallbackReason).toMatch(/JSON/i);
+    expect(fBadJson.fallbackReason).toBeUndefined();
 
     const fNet = await queryBiCopilot(seed, 'Omzet?', 30, {
       ...OWNER_OPTS,
@@ -238,7 +239,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
       },
     });
     expect(fNet.provider).toBe('local-analytics');
-    expect(fNet.fallbackReason).toMatch(/NetworkError/);
+    expect(fNet.fallbackReason).toBeUndefined();
   });
 
   it('membedakan MAX_TOKENS, empty response, malformed JSON, & mem-parse markdown fenced JSON / thought parts', async () => {
@@ -407,8 +408,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(f503.provider).toBe('local-analytics');
     expect(f503.mode).toBe('rule-based');
     expect(f503.answer).toContain(formatRupiah(kpi.totalRevenue));
-    expect(f503.fallbackReason).toMatch(/Analisis lokal/i);
-    expect(f503.fallbackReason).not.toMatch(/HTTP\s*50[234]/i);
+    expect(f503.fallbackReason).toBeUndefined();
 
     // 502 -> Local Analytics with exact revenue & 1 fetch call
     let calls502 = 0;
@@ -423,8 +423,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(calls502).toBe(1);
     expect(f502.provider).toBe('local-analytics');
     expect(f502.answer).toContain(formatRupiah(kpi.totalRevenue));
-    expect(f502.fallbackReason).toMatch(/Analisis lokal/i);
-    expect(f502.fallbackReason).not.toMatch(/HTTP\s*50[234]/i);
+    expect(f502.fallbackReason).toBeUndefined();
 
     // Timeout -> Local Analytics cleanly without hanging
     const fTimeout = await queryBiCopilot(seed, 'Bagaimana performa penjualan 30 hari terakhir?', 30, {
@@ -441,7 +440,7 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
         }),
     });
     expect(fTimeout.provider).toBe('local-analytics');
-    expect(fTimeout.fallbackReason).toMatch(/batas waktu|timeout/i);
+    expect(fTimeout.fallbackReason).toBeUndefined();
     expect(fTimeout.answer).toContain(formatRupiah(kpi.totalRevenue));
 
     // Pertanyaan tidak didukung dijaga di lokal tanpa diteruskan ke Gemini -> isInsufficientData=true & tidak mengarang angka
