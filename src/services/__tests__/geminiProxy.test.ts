@@ -444,16 +444,20 @@ describe('Stage 5 — Hybrid Routing & Numeric Grounding Guard (biCopilotService
     expect(fTimeout.fallbackReason).toMatch(/batas waktu|timeout/i);
     expect(fTimeout.answer).toContain(formatRupiah(kpi.totalRevenue));
 
-    // Pertanyaan tidak didukung fallback saat upstream 503 -> isInsufficientData=true & tidak mengarang angka
+    // Pertanyaan tidak didukung dijaga di lokal tanpa diteruskan ke Gemini -> isInsufficientData=true & tidak mengarang angka
+    let unsupportedCalledFetch = false;
     const fUnsupported = await queryBiCopilot(seed, 'Prediksi laba bersih setelah biaya listrik bulan depan?', 30, {
       ...OWNER_OPTS,
       proxyUrl: '/api/bi-copilot',
-      fetchImpl: async () => new Response('unavailable', { status: 503 }),
+      fetchImpl: async () => {
+        unsupportedCalledFetch = true;
+        return new Response('unavailable', { status: 503 });
+      },
     });
+    expect(unsupportedCalledFetch).toBe(false);
     expect(fUnsupported.provider).toBe('local-analytics');
     expect(fUnsupported.isInsufficientData).toBe(true);
-    expect(fUnsupported.fallbackReason).toMatch(/Analisis lokal/i);
-    expect(fUnsupported.fallbackReason).not.toMatch(/HTTP\s*50[234]/i);
+    expect(fUnsupported.queryStatus).toBe('insufficient');
   });
 
   it('Stage 2: proxy membersihkan nama field internal & mengirim instruksi tanggal/ranking eksplisit ke Gemini', async () => {
