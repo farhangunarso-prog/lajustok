@@ -79,11 +79,11 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     await expect(page.getByRole('button', { name: 'Simpan rekonsiliasi opname' })).toBeVisible();
     await assertNoOverflow();
 
-    // Buka Panduan Uji 60 Detik & tutup dengan Esc
-    await page.getByRole('button', { name: /Panduan Uji 60 Detik/i }).click();
-    await expect(page.getByRole('heading', { name: 'Panduan Uji Juri (60 Detik)' })).toBeVisible();
+    // Buka Mode Demo & tutup dengan Esc
+    await page.getByRole('button', { name: /Mode Demo/i }).click();
+    await expect(page.getByRole('heading', { name: 'Mode Demo' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('heading', { name: 'Panduan Uji Juri (60 Detik)' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Mode Demo' })).toBeHidden();
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -212,9 +212,9 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     const { consoleErrors, pageErrors } = await attachErrorCollectors(page);
     const isMobile = testInfo.project.name === 'mobile-390';
 
-    // 4a. Draf PO & @media print
+    // 4a. Draft PO & @media print
     await page.getByRole('button', { name: /Buat Draf PO/i }).click();
-    await expect(page.getByRole('heading', { name: 'Draf PO Otomatis per Supplier' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Draft Purchase Order per Supplier' })).toBeVisible();
 
     // Uji safe light-dismiss: mousedown di dalam dialog lalu mouseup di backdrop tidak menutup modal
     const dialog = page.locator('dialog[open]');
@@ -235,7 +235,7 @@ test.describe('LajuStok E2E — Build Produksi', () => {
     expect(draftPrintHidden).toBe('none');
     await page.emulateMedia({ media: 'screen' });
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('heading', { name: 'Draf PO Otomatis per Supplier' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Draft Purchase Order per Supplier' })).toBeHidden();
 
     // 4b. Keyboard-only Kasir & Modal Shortcut Guard (desktop/laptop)
     if (!isMobile) {

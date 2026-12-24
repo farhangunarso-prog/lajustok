@@ -134,8 +134,8 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
     <Drawer
       open={open}
       onClose={onClose}
-      title="Panduan Uji Juri (60 Detik)"
-      description="Status diverifikasi otomatis dari transaksi dan ledger aktual — bukan checkbox manual."
+      title="Mode Demo"
+      description="Eksplorasi alur utama LAJUSTOK dengan verifikasi otomatis dari transaksi dan kartu stok aktual."
       footer={
         <>
           <Button
@@ -192,12 +192,12 @@ export function JudgeGuideDrawer({ open, onClose, onRequestReset }: JudgeGuideDr
         {/* Ringkasan Akhir — hanya tampil saat 3/3 benar-benar selesai */}
         {allDone ? (
           <section
-            aria-label="Ringkasan akhir demonstrasi"
+            aria-label="Ringkasan akhir Mode Demo"
             className="flex items-start gap-3 rounded-2xl border border-[#B8E5D3] bg-mint-soft p-3.5 text-xs text-mint-ink"
           >
             <AnimatedCheck className="mt-0.5 size-5 shrink-0 text-mint-strong" />
             <div className="min-w-0 flex-1">
-              <p className="font-bold text-[#0F513B]">Seluruh Pengujian Inti Berhasil</p>
+              <p className="font-bold text-[#0F513B]">Seluruh Skenario Demo Selesai</p>
               <p className="mt-1 leading-snug">
                 Berhasil: <strong className="tabular-nums text-[#0F513B]">{progress.completedCount}</strong> ·
                 Gagal: <strong className="tabular-nums text-[#0F513B]">0</strong> · Status:{' '}

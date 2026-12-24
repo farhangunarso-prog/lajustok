@@ -42,12 +42,12 @@ function FieldFrame({
         {chrome.label}
         {chrome.required ? <span className="ml-1 font-normal text-[#5B5B73]">(wajib)</span> : null}
       </label>
+      {children}
       {chrome.hint ? (
-        <p id={hintId} className="text-xs text-[#5B5B73]">
+        <p id={hintId} className="text-xs leading-snug text-[#5B5B73]">
           {chrome.hint}
         </p>
       ) : null}
-      {children}
       {chrome.hideError ? null : (
         <div id={errId} aria-live="polite">
           {chrome.error ? (

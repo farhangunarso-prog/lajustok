@@ -578,13 +578,112 @@
     page-break-inside: avoid;
   }
 
-  /* Fallback untuk .print-area non-nota (mis. Draf PO / Ringkasan Eksekutif) */
-  body:not(:has(> dialog[open] .receipt-print-area)) * {
+  /* Saat mencetak Draft PO yang di-portal langsung ke body,
+     sembunyikan latar belakang & render dokumen A4 profesional tanpa chrome modal. */
+  body:has(> dialog[open] .po-print-area) > *:not(dialog[open]) {
+    display: none !important;
+  }
+
+  body:has(> dialog[open] .po-print-area) > dialog[open] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body:has(> dialog[open] .po-print-area) > dialog[open] > div {
+    display: block !important;
+    max-height: none !important;
+  }
+
+  body:has(> dialog[open] .po-print-area) .po-print-area,
+  body:has(> dialog[open] .po-print-area) .po-print-area * {
+    visibility: visible !important;
+    color: #000000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  body:has(> dialog[open] .po-print-area) .po-supplier-block {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+
+  body:has(> dialog[open] .po-print-area) .po-supplier-block + .po-supplier-block {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  body:has(> dialog[open] .po-print-area) tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Saat mencetak Executive Summary yang di-portal langsung ke body,
+     sembunyikan seluruh halaman latar agar tercetak rapi 1 halaman A4 tanpa kartu terbelah. */
+  body:has(> dialog[open] .exec-summary-print-area) > *:not(dialog[open]) {
+    display: none !important;
+  }
+
+  body:has(> dialog[open] .exec-summary-print-area) > dialog[open] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body:has(> dialog[open] .exec-summary-print-area) > dialog[open] > div {
+    display: block !important;
+    max-height: none !important;
+  }
+
+  body:has(> dialog[open] .exec-summary-print-area) .exec-kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  body:has(> dialog[open] .exec-summary-print-area) .exec-two-col {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  body:has(> dialog[open] .exec-summary-print-area) .exec-no-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Fallback untuk .print-area lainnya */
+  body:not(:has(> dialog[open] .receipt-print-area)):not(:has(> dialog[open] .po-print-area)):not(:has(> dialog[open] .exec-summary-print-area)) * {
     visibility: hidden;
   }
 
-  body:not(:has(> dialog[open] .receipt-print-area)) .print-area,
-  body:not(:has(> dialog[open] .receipt-print-area)) .print-area * {
+  body:not(:has(> dialog[open] .receipt-print-area)):not(:has(> dialog[open] .po-print-area)):not(:has(> dialog[open] .exec-summary-print-area)) .print-area,
+  body:not(:has(> dialog[open] .receipt-print-area)):not(:has(> dialog[open] .po-print-area)):not(:has(> dialog[open] .exec-summary-print-area)) .print-area * {
     visibility: visible;
     color: #000000 !important;
     background: transparent !important;
