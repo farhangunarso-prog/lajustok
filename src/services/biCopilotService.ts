@@ -1021,7 +1021,19 @@ export function buildStructuredPromptContext(
       available: i.availableStock,
       baseUnit: i.baseUnit,
       rop: i.reorderPoint,
+      suggestedRestockQty: i.estimatedRestockQty,
+      ...(options.canViewCogs ? { estimatedRestockCost: i.estimatedRestockCost } : {}),
     })),
+    prioritySuppliers: snapshot.suppliers.priorityRestockSuppliers.slice(0, 5).map((s) => ({
+      name: s.name,
+      lowStockSkuCount: s.lowStockSkuCount,
+      leadTimeDays: s.leadTimeDays,
+      purchaseOrderCount: s.purchaseOrderCount,
+      ...(options.canViewCogs ? { suggestedPoCost: s.suggestedPoCost } : {}),
+    })),
+    ...(options.canViewCogs
+      ? { totalRestockEstimate: snapshot.inventory.totalRestockEstimate }
+      : {}),
     overstockCount: snapshot.inventory.overstockItems.length,
     slowProducts: snapshot.sales.slowProducts.slice(0, 5).map((p) => ({
       sku: p.sku,
@@ -1061,7 +1073,13 @@ export function buildStructuredPromptContext(
  * Mengumpulkan seluruh angka sah dari snapshot agar jawaban Gemini dapat diverifikasi
  * (menolak angka keuangan besar yang tidak didukung oleh context).
  */
-export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number> {
+export function collectVerifiedNumbers(
+  snapshot: BiContextSnapshot,
+  options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'> = {
+    canViewFinancials: true,
+    canViewCogs: true,
+  },
+): Set<number> {
   const nums = new Set<number>([0, 1, 7, 14, 20, 30, 100]);
   const add = (n: number | null | undefined) => {
     if (typeof n === 'number' && Number.isFinite(n)) {
@@ -1072,73 +1090,122 @@ export function collectVerifiedNumbers(snapshot: BiContextSnapshot): Set<number>
   };
 
   add(snapshot.periodDays);
-  add(snapshot.business.revenue);
-  add(snapshot.business.grossProfit);
-  add(snapshot.business.marginPct);
-  add(snapshot.business.transactionCount);
-  // Derived ratios (deterministic, division-by-zero guarded, HPP Ratio != Gross Profit Margin)
-  if (snapshot.business.revenue > 0) {
-    const hppRatioPct = (snapshot.profit.totalCogsInPeriod / snapshot.business.revenue) * 100;
-    const grossProfitMarginPct =
-      ((snapshot.business.revenue - snapshot.profit.totalCogsInPeriod) /
-        snapshot.business.revenue) *
-      100;
-    add(hppRatioPct);
-    add(grossProfitMarginPct);
-  }
-  if (snapshot.business.transactionCount > 0) {
-    let cashCount = 0;
-    for (const pm of snapshot.sales.paymentMix) {
-      add(pm.count);
-      add((pm.count / snapshot.business.transactionCount) * 100);
-      if (pm.method.toLowerCase() === 'tunai') {
-        cashCount += pm.count;
+  if (options.canViewFinancials) {
+    add(snapshot.business.revenue);
+    add(snapshot.business.transactionCount);
+    if (snapshot.business.transactionCount > 0) {
+      let cashCount = 0;
+      for (const pm of snapshot.sales.paymentMix) {
+        add(pm.count);
+        add((pm.count / snapshot.business.transactionCount) * 100);
+        if (pm.method.toLowerCase() === 'tunai') {
+          cashCount += pm.count;
+        }
       }
+      const cashPct = (cashCount / snapshot.business.transactionCount) * 100;
+      add(cashPct);
+      add(100 - cashPct);
     }
-    const cashPct = (cashCount / snapshot.business.transactionCount) * 100;
-    add(cashPct);
-    add(100 - cashPct);
+    add(snapshot.business.prevRevenue);
+    add(snapshot.business.prevTransactionCount);
+    add(snapshot.business.avgOrderValue);
+    add(snapshot.business.peakDay?.revenue);
   }
-  add(snapshot.business.prevRevenue);
-  add(snapshot.business.prevGrossProfit);
-  add(snapshot.business.prevTransactionCount);
-  add(snapshot.business.avgOrderValue);
-  add(snapshot.business.peakDay?.revenue);
+  if (options.canViewCogs) {
+    add(snapshot.business.grossProfit);
+    add(snapshot.business.marginPct);
+    add(snapshot.business.prevGrossProfit);
+    if (snapshot.business.revenue > 0) {
+      const hppRatioPct = (snapshot.profit.totalCogsInPeriod / snapshot.business.revenue) * 100;
+      const grossProfitMarginPct =
+        ((snapshot.business.revenue - snapshot.profit.totalCogsInPeriod) /
+          snapshot.business.revenue) *
+        100;
+      add(hppRatioPct);
+      add(grossProfitMarginPct);
+    }
+    add(snapshot.inventory.totalInventoryValue);
+    add(snapshot.inventory.totalRestockEstimate);
+    add(snapshot.expiry.totalExpiredLossRisk);
+    add(snapshot.expiry.totalExpiringSoonRisk);
+    add(snapshot.expiry.totalExpiredLossRisk + snapshot.expiry.totalExpiringSoonRisk);
+    add(snapshot.profit.totalCogsInPeriod);
+    add(snapshot.profit.totalWriteOffLossInPeriod);
+    add(snapshot.profit.avgMarginPct);
+  }
   add(snapshot.inventory.totalActiveSku);
   add(snapshot.inventory.totalAvailableUnits);
-  add(snapshot.inventory.totalInventoryValue);
   add(snapshot.inventory.lowStockItems.length);
   add(snapshot.inventory.overstockItems.length);
-  add(snapshot.inventory.totalRestockEstimate);
   for (const i of snapshot.inventory.lowStockItems) {
     add(i.availableStock);
     add(i.reorderPoint);
     add(i.targetStock);
     add(i.estimatedRestockQty);
-    add(i.estimatedRestockCost);
+    if (options.canViewCogs) {
+      add(i.estimatedRestockCost);
+    }
+  }
+  add(snapshot.suppliers.totalSuppliers);
+  add(snapshot.suppliers.totalPurchaseOrders);
+  for (const s of snapshot.suppliers.items) {
+    add(s.lowStockSkuCount);
+    add(s.leadTimeDays);
+    add(s.purchaseOrderCount);
+    if (options.canViewCogs) {
+      add(s.suggestedPoCost);
+    }
   }
   add(snapshot.expiry.expiredBatches.length);
   add(snapshot.expiry.expiringSoonBatches.length);
-  add(snapshot.expiry.totalExpiredLossRisk);
-  add(snapshot.expiry.totalExpiringSoonRisk);
-  add(snapshot.expiry.totalExpiredLossRisk + snapshot.expiry.totalExpiringSoonRisk);
   for (const b of [...snapshot.expiry.expiredBatches, ...snapshot.expiry.expiringSoonBatches]) {
     add(b.remainingBaseQty);
     add(b.daysLeft);
-    add(b.atRiskValue);
-    add(b.unitCost);
+    if (options.canViewCogs) {
+      add(b.atRiskValue);
+      add(b.unitCost);
+    }
   }
   for (const p of [...snapshot.sales.topProducts, ...snapshot.profit.lowestMarginProducts]) {
     add(p.qtySold);
-    add(p.netRevenue);
-    add(p.cogs);
-    add(p.grossProfit);
-    add(p.marginPct);
+    if (options.canViewFinancials) {
+      add(p.netRevenue);
+    }
+    if (options.canViewCogs) {
+      add(p.cogs);
+      add(p.grossProfit);
+      add(p.marginPct);
+    }
   }
-  add(snapshot.profit.totalCogsInPeriod);
-  add(snapshot.profit.totalWriteOffLossInPeriod);
-  add(snapshot.profit.avgMarginPct);
   return nums;
+}
+
+const RESTRICTED_COGS_METRIC_RE =
+  /nilai persediaan|estimasi po|est\.?\s*total\s*po|total est\.?\s*po|risiko hpp|\bhpp\b|\blaba\b|\bmargin\b|biaya modal|\bcogs\b|write-off/i;
+
+function sanitizeResponseForRole(
+  response: BiResponse,
+  options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'>,
+): BiResponse {
+  if (options.canViewFinancials && options.canViewCogs) {
+    return response;
+  }
+  const keepMetric = (m: BiMetricChip): boolean => {
+    if (!options.canViewCogs && RESTRICTED_COGS_METRIC_RE.test(m.label)) {
+      return false;
+    }
+    if (!options.canViewFinancials && /omzet|pendapatan|rata-rata|aov|transaksi/i.test(m.label)) {
+      return false;
+    }
+    return true;
+  };
+  const metrics = response.metrics.filter(keepMetric);
+  const supportingMetrics = response.supportingMetrics.filter(keepMetric);
+  return {
+    ...response,
+    metrics,
+    supportingMetrics,
+  };
 }
 
 /**
@@ -1149,8 +1216,12 @@ export function findUnverifiedNumbers(
   text: string,
   snapshot: BiContextSnapshot,
   extraVerified: readonly number[] = [],
+  options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'> = {
+    canViewFinancials: true,
+    canViewCogs: true,
+  },
 ): readonly string[] {
-  const verified = collectVerifiedNumbers(snapshot);
+  const verified = collectVerifiedNumbers(snapshot, options);
   for (const n of extraVerified) {
     if (typeof n === 'number' && Number.isFinite(n)) {
       verified.add(Math.abs(Math.round(n)));
@@ -1801,6 +1872,20 @@ function buildLocalResponse(
     const isPoHistoryQuery = /riwayat pengadaan|status po/.test(qNormalized);
     const totalPoEst = snapshot.inventory.totalRestockEstimate;
 
+    // Peta aktual produk stok rendah per supplier (tanpa mengarang nama supplier/lead time)
+    const lowBySupplierName = new Map<string, string[]>();
+    if (state) {
+      const supNameById = new Map(state.suppliers.map((s) => [s.id, s.name]));
+      const prodSupById = new Map(state.products.map((p) => [p.id, supNameById.get(p.supplierId)]));
+      for (const item of snapshot.inventory.lowStockItems) {
+        const sName = prodSupById.get(item.productId);
+        if (!sName) continue;
+        const list = lowBySupplierName.get(sName) ?? [];
+        list.push(`${item.sku} — ${item.name} (${formatInteger(item.availableStock)}/${formatInteger(item.reorderPoint)} ${item.baseUnit})`);
+        lowBySupplierName.set(sName, list);
+      }
+    }
+
     if (isBudgetQuery && !options.canViewCogs) {
       return finalizeResponse({
         ...base,
@@ -1811,12 +1896,16 @@ function buildLocalResponse(
           { label: 'Total Supplier', value: formatInteger(sup.totalSuppliers), tone: 'neutral' },
           { label: 'Total PO Tercatat', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
         ],
-        items: priorityList.slice(0, 5).map((s, idx) => ({
-          title: `#${idx + 1} ${s.name}`,
-          detail: `${formatInteger(s.lowStockSkuCount)} SKU menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${s.phone}.`,
-          badge: `${formatInteger(s.lowStockSkuCount)} SKU menipis`,
-          tone: idx === 0 ? 'danger' : 'warning',
-        })),
+        items: priorityList.slice(0, 5).map((s, idx) => {
+          const skuLines = lowBySupplierName.get(s.name) ?? [];
+          const skuNote = skuLines.length > 0 ? ` · Produk: ${skuLines.slice(0, 3).join('; ')}` : '';
+          return {
+            title: `#${idx + 1} ${s.name}`,
+            detail: `${formatInteger(s.lowStockSkuCount)} SKU menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${s.phone}${skuNote}.`,
+            badge: `${formatInteger(s.lowStockSkuCount)} SKU menipis`,
+            tone: idx === 0 ? 'danger' : 'warning',
+          };
+        }),
         notes: ['Nominal estimasi biaya PO dihitung dari HPP batch sehingga dibatasi oleh RBAC simulasi.'],
       }, [], greetingPrefix);
     }
@@ -1832,12 +1921,16 @@ function buildLocalResponse(
           { label: 'Supplier Prioritas', value: formatInteger(priorityList.length), tone: 'danger' },
           { label: 'Total PO Tercatat', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
         ],
-        items: priorityList.slice(0, 5).map((s, idx) => ({
-          title: `#${idx + 1} ${s.name}`,
-          detail: `${formatInteger(s.lowStockSkuCount)} SKU menipis · estimasi PO ${formatRupiah(s.suggestedPoCost)} · lead time ${formatInteger(s.leadTimeDays)} hari · ${s.phone}.`,
-          badge: `Est. ${formatRupiah(s.suggestedPoCost)}`,
-          tone: idx === 0 ? 'danger' : 'warning',
-        })),
+        items: priorityList.slice(0, 5).map((s, idx) => {
+          const skuLines = lowBySupplierName.get(s.name) ?? [];
+          const skuNote = skuLines.length > 0 ? ` · Produk: ${skuLines.slice(0, 3).join('; ')}` : '';
+          return {
+            title: `#${idx + 1} ${s.name}`,
+            detail: `${formatInteger(s.lowStockSkuCount)} SKU menipis · estimasi PO ${formatRupiah(s.suggestedPoCost)} · lead time ${formatInteger(s.leadTimeDays)} hari · ${s.phone}${skuNote}.`,
+            badge: `Est. ${formatRupiah(s.suggestedPoCost)}`,
+            tone: idx === 0 ? 'danger' : 'warning',
+          };
+        }),
         notes: ['Gunakan fitur Draf PO per supplier untuk menyesuaikan jumlah pesanan sesuai anggaran.'],
       }, [], greetingPrefix);
     }
@@ -1866,12 +1959,16 @@ function buildLocalResponse(
           : []),
         { label: 'Riwayat PO', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
       ],
-      items: displayList.slice(0, 6).map((s) => ({
-        title: s.name,
-        detail: `${formatInteger(s.activeSkuCount)} SKU aktif · ${formatInteger(s.lowStockSkuCount)} menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${formatInteger(s.purchaseOrderCount)} PO tercatat${options.canViewCogs && s.suggestedPoCost > 0 ? ` · est. PO ${formatRupiah(s.suggestedPoCost)}` : ''}.`,
-        badge: s.lowStockSkuCount > 0 ? `${formatInteger(s.lowStockSkuCount)} perlu PO` : `${formatInteger(s.leadTimeDays)} hr kirim`,
-        tone: s.lowStockSkuCount > 0 ? 'danger' : 'neutral',
-      })),
+      items: displayList.slice(0, 6).map((s) => {
+        const skuLines = lowBySupplierName.get(s.name) ?? [];
+        const skuNote = skuLines.length > 0 ? ` · Produk: ${skuLines.slice(0, 3).join('; ')}` : '';
+        return {
+          title: s.name,
+          detail: `${formatInteger(s.activeSkuCount)} SKU aktif · ${formatInteger(s.lowStockSkuCount)} menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${formatInteger(s.purchaseOrderCount)} PO tercatat${options.canViewCogs && s.suggestedPoCost > 0 ? ` · est. PO ${formatRupiah(s.suggestedPoCost)}` : ''}${skuNote}.`,
+          badge: s.lowStockSkuCount > 0 ? `${formatInteger(s.lowStockSkuCount)} perlu PO` : `${formatInteger(s.leadTimeDays)} hr kirim`,
+          tone: s.lowStockSkuCount > 0 ? 'danger' : 'neutral',
+        };
+      }),
       notes: [
         'Data supplier dan riwayat PO diturunkan langsung dari katalog produk dan reorder point aktif.',
         ...(!options.canViewCogs
@@ -2275,8 +2372,8 @@ export async function queryBiCopilot(
         const summary = normalizeUserFacingText(rawSummary);
         const combinedText = `${headline}\n${summary}`;
 
-        // Validasi anti-halusinasi angka terhadap context terverifikasi
-        const unverified = findUnverifiedNumbers(combinedText, snapshot, extraVerifiedNums);
+        // Validasi anti-halusinasi & anti-kebocoran RBAC angka terhadap context terverifikasi
+        const unverified = findUnverifiedNumbers(combinedText, snapshot, extraVerifiedNums, options);
         if (unverified.length > 0) {
           throw new Error(
             `Jawaban Gemini memuat angka tidak terverifikasi (${unverified.slice(0, 3).join(', ')}).`,
@@ -2320,27 +2417,30 @@ export async function queryBiCopilot(
           : [];
         const modelName = typeof data.model === 'string' ? data.model : undefined;
 
-        return {
-          ...localBaseline,
-          provider: 'gemini',
-          mode: 'generative',
-          ...(modelName ? { model: modelName } : {}),
-          engineMode: 'external-proxy',
-          engineLabel: modelName ? `Gemini Generative AI (${modelName})` : 'Gemini Generative AI',
-          headline,
-          summary,
-          answer: `${headline}\n${summary}`,
-          recommendations,
-          ...(recommendations.length > 0
-            ? {
-                items: recommendations.map((rec) => ({
-                  title: 'Rekomendasi Gemini',
-                  detail: rec,
-                  tone: 'brand' as const,
-                })),
-              }
-            : {}),
-        };
+        return sanitizeResponseForRole(
+          {
+            ...localBaseline,
+            provider: 'gemini',
+            mode: 'generative',
+            ...(modelName ? { model: modelName } : {}),
+            engineMode: 'external-proxy',
+            engineLabel: modelName ? `Gemini Generative AI (${modelName})` : 'Gemini Generative AI',
+            headline,
+            summary,
+            answer: `${headline}\n${summary}`,
+            recommendations,
+            ...(recommendations.length > 0
+              ? {
+                  items: recommendations.map((rec) => ({
+                    title: 'Rekomendasi Gemini',
+                    detail: rec,
+                    tone: 'brand' as const,
+                  })),
+                }
+              : {}),
+          },
+          options,
+        );
       } catch {
         // Silent fallback: seluruh guard validasi tetap aktif dan menolak output Gemini yang gagal,
         // namun detail diagnostik internal tidak pernah dikirim ke UI pengguna.
