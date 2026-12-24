@@ -14,6 +14,7 @@
 - **Perguruan Tinggi:** Universitas Teknokrat Indonesia
 - **Live Demo:** https://lajustok.pages.dev/
 - **Repository:** https://github.com/farhangunarso-prog/lajustok
+- **Video Demo:** https://youtu.be/eWAwrzyp_Oo
 - **Mode Aplikasi:** **Pure Demo Mode** (tanpa login, menggunakan JSON seed deterministik dan `localStorage`)
 
 ---
@@ -123,7 +124,7 @@ Rincian diagram runtime dan batasan arsitektur tersedia pada [docs/ARCHITECTURE.
 Hasil pengujian pada commit `c029168`:
 
 | Pemeriksaan | Hasil | Status |
-|---|---:|---|
+|---|---|---|
 | TypeScript Strict Check | PASS | LULUS |
 | Vitest Unit & Integration | 17 test files, 350/350 tests | LULUS |
 | Production Build | PASS | LULUS |
@@ -246,7 +247,7 @@ lajustok/
 - **Ringkasan Karya:** [docs/SUBMISSION-SUMMARY.md](./docs/SUBMISSION-SUMMARY.md)
 - **Sumber HTML PDF:** [docs/SUBMISSION-PDF.html](./docs/SUBMISSION-PDF.html)
 - **Copyright Notice:** [COPYRIGHT.md](./COPYRIGHT.md)
-- **Video Demo:** Tautan final disertakan pada formulir pengumpulan panitia.
+- **Video Demo (≤ 3 menit):** https://youtu.be/eWAwrzyp_Oo
 
 ---
 
