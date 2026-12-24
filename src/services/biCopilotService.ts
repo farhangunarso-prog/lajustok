@@ -1702,15 +1702,15 @@ function buildLocalResponse(
     const low = snapshot.inventory.lowStockItems;
     const over = snapshot.inventory.overstockItems;
     const isValueQuery = /nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan/.test(qNormalized);
-    const isOverstockQuery =
-      /(overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk|numpuk)/.test(qNormalized) &&
-      !/(restock|menipis|rendah|batas aman|batas minimum|pesan ulang|order ulang|habis)/.test(qNormalized);
-    const isLowStockQuery =
-      !isOverstockQuery &&
-      !isValueQuery &&
+    const mentionsOverstock =
+      /(overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk|numpuk)/.test(qNormalized);
+    const mentionsLowStock =
       /restock|(?:di)?pesan ulang|order ulang|pengadaan ulang|ditambah stok|tambah stok|beli lagi|kulak|hampir habis|mau habis|menipis|stok(?:\s+paling)?\s+(?:rendah|terendah|kritis|kosong|habis|dikit|sedikit)|rawan kosong|rawan habis|nyaris ludes|ludes|tinggal (?:dikit|sedikit)|paling sedikit|batas (?:aman|minimum)|ambang aman|level aman|di bawah (?:rop|reorder|batas|minimum)|stockout|kehabisan/.test(
         qNormalized,
       );
+    const isBothStockCategories = mentionsLowStock && mentionsOverstock && !isValueQuery;
+    const isOverstockQuery = mentionsOverstock && !mentionsLowStock && !isValueQuery;
+    const isLowStockQuery = mentionsLowStock && !mentionsOverstock && !isValueQuery;
 
     if (isValueQuery && !options.canViewCogs) {
       return finalizeResponse({
@@ -1731,7 +1731,7 @@ function buildLocalResponse(
     const requestedLimit = requestedMatch ? Number(requestedMatch[1]) : 5;
     const lowLimit = Math.min(requestedLimit, low.length);
     const lowDisplayItems = low.slice(0, lowLimit).map((item) => ({
-      title: `${item.sku} — ${item.name}`,
+      title: `${isBothStockCategories ? 'Stok Rendah: ' : ''}${item.sku} — ${item.name}`,
       detail: `Tersedia ${formatInteger(item.availableStock)} ${item.baseUnit} (ROP ${formatInteger(item.reorderPoint)}). Saran restock ${formatInteger(item.estimatedRestockQty)} ${item.baseUnit}${options.canViewCogs ? ` (${formatRupiah(item.estimatedRestockCost)})` : ''}.`,
       badge: item.daysOfInventory !== null ? `${formatInteger(item.daysOfInventory)} hr tersisa` : 'Prioritas',
       tone: 'danger' as const,
@@ -1768,7 +1768,7 @@ function buildLocalResponse(
             ? `Ditemukan ${formatInteger(over.length)} SKU melebihi ambang target persediaan. Pertimbangkan menahan pembelian baru sementara waktu.`
             : `Seluruh ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif berada dalam batas target persediaan (0 overstock).`
           : low.length > 0
-            ? `Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum${options.canViewCogs ? ` dengan estimasi total PO ${poEstLabel}` : ''} dari ${formatInteger(snapshot.inventory.suggestedPoSupplierCount)} pemasok.${isLowStockQuery ? ' Daftar diurutkan berdasarkan selisih terhadap reorder point (hanya SKU di bawah ROP).' : ''}${options.canViewCogs ? ` Total nilai persediaan layak jual saat ini ${invValLabel}.` : ''}`
+            ? `Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum${options.canViewCogs ? ` dengan estimasi total PO ${poEstLabel}` : ''} dari ${formatInteger(snapshot.inventory.suggestedPoSupplierCount)} pemasok.${isLowStockQuery ? ' Daftar diurutkan berdasarkan tingkat pemenuhan ROP (stok / ROP), bukan perbandingan unit absolut.' : isBothStockCategories ? ` Juga tercatat ${formatInteger(over.length)} SKU stok berlebih (ditampilkan terpisah).` : ''}${options.canViewCogs ? ` Total nilai persediaan layak jual saat ini ${invValLabel}.` : ''}`
             : `Total ${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif.${options.canViewCogs ? ` Nilai persediaan ${invValLabel}.` : ''}`,
       metrics: [
         ...(options.canViewCogs
@@ -1783,8 +1783,8 @@ function buildLocalResponse(
       items: resultItems,
       notes: [
         'Copilot bersifat read-only. Gunakan tombol Buat Draf PO pada Dashboard untuk menindaklanjuti restock.',
-        ...(isLowStockQuery
-          ? ['Ranking stok rendah memakai selisih stok terhadap reorder point (bukan perbandingan lintas satuan mentah).']
+        ...(isLowStockQuery || isBothStockCategories
+          ? ['Ranking stok rendah menunjukkan tingkat pemenuhan ROP (availableStock / reorderPoint), bukan perbandingan jumlah unit absolut lintas satuan.']
           : []),
         ...(!options.canViewCogs
           ? ['Nominal biaya/HPP dan estimasi biaya PO disembunyikan sesuai izin peran aktif (RBAC simulasi).']
