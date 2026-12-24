@@ -927,4 +927,84 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     expect(dashboard30.totalRevenue).toBe(10_062_500);
     expect(dashboard30.totalRevenue).not.toBe(decMtd.totalRevenue);
   });
+
+  it('21. Hotfix BUG-01 & BUG-02: pemisahan ranking low-stock vs overstock & proteksi RBAC biaya PO pada inventory/supplier', async () => {
+    const seed = createSeedState(REF_DATE);
+    const beforeSnapshot = JSON.stringify(seed);
+    const snap = buildBiContextSnapshot(seed, 30, REF_DATE);
+
+    // 1. "3 produk dengan stok paling rendah" tidak boleh memuat item Overstock
+    const low3 = await queryBiCopilot(seed, 'Sebutkan 3 produk dengan stok paling rendah', 30, OWNER_OPTS);
+    expect(low3.intent).toBe('inventory');
+    expect(low3.items.every((i) => i.badge !== 'Overstock' && !i.title.startsWith('Stok Berlebih:'))).toBe(true);
+    expect(low3.items.length).toBeLessThanOrEqual(3);
+    expect(low3.items.length).toBe(Math.min(3, snap.inventory.lowStockItems.length));
+
+    // 2. Jika hanya ada 2 SKU di bawah ROP, jangan memaksa item ke-3 dari Overstock
+    const twoLowSkus = snap.inventory.lowStockItems.slice(0, 2);
+    const allowedLowIds = new Set(twoLowSkus.map((i) => i.productId));
+    const droppedLowIds = new Set(snap.inventory.lowStockItems.slice(2).map((i) => i.productId));
+    const twoLowState: InventoryState = {
+      ...seed,
+      products: seed.products.filter((p) => !droppedLowIds.has(p.id)),
+      batches: seed.batches.filter((b) => !droppedLowIds.has(b.productId)),
+    };
+    const resOnlyTwo = await queryBiCopilot(twoLowState, 'Sebutkan 3 produk dengan stok paling rendah', 30, OWNER_OPTS);
+    expect(resOnlyTwo.items.length).toBe(2);
+    expect(resOnlyTwo.items.every((i) => i.badge !== 'Overstock')).toBe(true);
+    for (const item of twoLowSkus) {
+      expect(allowedLowIds.has(item.productId)).toBe(true);
+      expect(resOnlyTwo.items.some((r) => r.title.startsWith(item.sku))).toBe(true);
+    }
+
+    // 3. Pertanyaan restock hanya memberikan SKU di bawah ROP
+    const restockOnly = await queryBiCopilot(seed, 'Produk apa yang perlu segera direstock?', 30, OWNER_OPTS);
+    expect(restockOnly.items.every((i) => i.badge !== 'Overstock')).toBe(true);
+    expect(restockOnly.items.length).toBe(Math.min(5, snap.inventory.lowStockItems.length));
+
+    // 4. Pertanyaan overstock hanya memberikan SKU overstock
+    const overOnly = await queryBiCopilot(seed, 'Produk mana yang overstock atau menumpuk?', 30, OWNER_OPTS);
+    expect(overOnly.intent).toBe('inventory');
+    expect(overOnly.items.every((i) => i.badge === 'Overstock')).toBe(true);
+
+    // 5. Ringkasan inventori umum tetap menampilkan kedua kategori secara terpisah & berlabel jelas
+    const generalInv = await queryBiCopilot(seed, 'Bagaimana kondisi persediaan saat ini?', 30, OWNER_OPTS);
+    expect(generalInv.intent).toBe('inventory');
+    expect(generalInv.items.some((i) => i.badge !== 'Overstock')).toBe(true);
+    if (snap.inventory.overstockItems.length > 0) {
+      expect(generalInv.items.some((i) => i.badge === 'Overstock')).toBe(true);
+    }
+
+    // 6. canViewCogs: true tetap menerima nominal biaya yang diizinkan
+    expect(low3.metrics.some((m) => m.label === 'Estimasi PO')).toBe(true);
+    const supOwner = await queryBiCopilot(seed, 'Supplier mana yang perlu diprioritaskan?', 30, OWNER_OPTS);
+    expect(supOwner.metrics.some((m) => m.label === 'Est. Total PO')).toBe(true);
+
+    // 7. canViewCogs: false tidak menerima nominal biaya pada seluruh struktur response inventory
+    const invKasir = await queryBiCopilot(seed, 'Produk apa yang perlu segera direstock?', 30, KASIR_OPTS);
+    const invKasirJson = JSON.stringify(invKasir);
+    expect(invKasirJson).not.toMatch(/Estimasi PO|Nilai Persediaan/);
+    expect(invKasirJson).not.toContain(formatRupiah(snap.inventory.totalRestockEstimate));
+    expect(invKasir.items.every((i) => !/Rp\d/.test(i.detail))).toBe(true);
+
+    // 8. canViewCogs: false tidak menerima nominal biaya pada supplier umum & anggaran (seluruh JSON)
+    const supKasir = await queryBiCopilot(seed, 'Supplier mana yang perlu diprioritaskan?', 30, KASIR_OPTS);
+    const supKasirJson = JSON.stringify(supKasir);
+    expect(supKasirJson).not.toMatch(/Est\. Total PO|Total Est\. PO/);
+    expect(supKasirJson).not.toContain(formatRupiah(snap.inventory.totalRestockEstimate));
+    for (const s of snap.suppliers.priorityRestockSuppliers) {
+      if (s.suggestedPoCost > 0) {
+        expect(supKasirJson).not.toContain(formatRupiah(s.suggestedPoCost));
+      }
+    }
+
+    const supBudgetKasir = await queryBiCopilot(seed, 'Prioritas anggaran pengadaan supplier?', 30, KASIR_OPTS);
+    const supBudgetJson = JSON.stringify(supBudgetKasir);
+    expect(supBudgetKasir.headline).toMatch(/dibatasi/i);
+    expect(supBudgetJson).not.toContain(formatRupiah(snap.inventory.totalRestockEstimate));
+    expect(supBudgetKasir.items.every((i) => !/Rp\d/.test(i.detail) && !/Rp\d/.test(i.badge ?? ''))).toBe(true);
+
+    // 9. Read-only: seed tidak berubah
+    expect(JSON.stringify(seed)).toBe(beforeSnapshot);
+  });
 });

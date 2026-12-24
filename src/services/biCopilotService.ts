@@ -1351,8 +1351,11 @@ function buildLocalResponse(
         } else if (low.length > 0) {
           const skuList = low.slice(0, 3).map((i) => i.sku).join(', ');
           sections.push(
-            `Stok menipis: ${formatInteger(low.length)} SKU (${skuList}) · estimasi PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)}.`,
+            `Stok menipis: ${formatInteger(low.length)} SKU (${skuList})${options.canViewCogs ? ` · estimasi PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)}` : ''}.`,
           );
+          if (!options.canViewCogs) {
+            restrictedSeen = true;
+          }
           addMetricOnce({ label: 'Stok Rendah', value: formatInteger(low.length), tone: 'danger' });
           for (const item of low.slice(0, 3)) {
             items.push({
@@ -1381,8 +1384,11 @@ function buildLocalResponse(
         const ps = snapshot.suppliers.priorityRestockSuppliers;
         if (ps.length > 0) {
           sections.push(
-            `Prioritas supplier: ${ps[0]!.name} (${formatInteger(ps[0]!.lowStockSkuCount)} SKU menipis, est. PO ${formatRupiah(ps[0]!.suggestedPoCost)}, lead time ${formatInteger(ps[0]!.leadTimeDays)} hari).`,
+            `Prioritas supplier: ${ps[0]!.name} (${formatInteger(ps[0]!.lowStockSkuCount)} SKU menipis${options.canViewCogs ? `, est. PO ${formatRupiah(ps[0]!.suggestedPoCost)}` : ''}, lead time ${formatInteger(ps[0]!.leadTimeDays)} hari).`,
           );
+          if (!options.canViewCogs) {
+            restrictedSeen = true;
+          }
           addMetricOnce({ label: 'Supplier PO', value: formatInteger(ps.length), tone: 'warning' });
         } else {
           sections.push(`Tidak ada supplier yang memerlukan PO mendesak saat ini (${formatInteger(snapshot.suppliers.totalSuppliers)} supplier terdaftar).`);
@@ -1697,8 +1703,14 @@ function buildLocalResponse(
     const over = snapshot.inventory.overstockItems;
     const isValueQuery = /nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan/.test(qNormalized);
     const isOverstockQuery =
-      /(overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk)/.test(qNormalized) &&
+      /(overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|menumpuk|numpuk)/.test(qNormalized) &&
       !/(restock|menipis|rendah|batas aman|batas minimum|pesan ulang|order ulang|habis)/.test(qNormalized);
+    const isLowStockQuery =
+      !isOverstockQuery &&
+      !isValueQuery &&
+      /restock|(?:di)?pesan ulang|order ulang|pengadaan ulang|ditambah stok|tambah stok|beli lagi|kulak|hampir habis|mau habis|menipis|stok(?:\s+paling)?\s+(?:rendah|terendah|kritis|kosong|habis|dikit|sedikit)|rawan kosong|rawan habis|nyaris ludes|ludes|tinggal (?:dikit|sedikit)|paling sedikit|batas (?:aman|minimum)|ambang aman|level aman|di bawah (?:rop|reorder|batas|minimum)|stockout|kehabisan/.test(
+        qNormalized,
+      );
 
     if (isValueQuery && !options.canViewCogs) {
       return finalizeResponse({
@@ -1715,7 +1727,29 @@ function buildLocalResponse(
       }, [], greetingPrefix);
     }
 
+    const requestedMatch = qNormalized.match(/\b([1-9]\d?)\s+(?:produk|barang|sku|item)\b/);
+    const requestedLimit = requestedMatch ? Number(requestedMatch[1]) : 5;
+    const lowLimit = Math.min(requestedLimit, low.length);
+    const lowDisplayItems = low.slice(0, lowLimit).map((item) => ({
+      title: `${item.sku} — ${item.name}`,
+      detail: `Tersedia ${formatInteger(item.availableStock)} ${item.baseUnit} (ROP ${formatInteger(item.reorderPoint)}). Saran restock ${formatInteger(item.estimatedRestockQty)} ${item.baseUnit}${options.canViewCogs ? ` (${formatRupiah(item.estimatedRestockCost)})` : ''}.`,
+      badge: item.daysOfInventory !== null ? `${formatInteger(item.daysOfInventory)} hr tersisa` : 'Prioritas',
+      tone: 'danger' as const,
+    }));
+    const overDisplayItems = over.slice(0, isOverstockQuery ? requestedLimit : 2).map((item) => ({
+      title: `Stok Berlebih: ${item.sku}`,
+      detail: `Tersedia ${formatInteger(item.availableStock)} ${item.baseUnit} (target ${formatInteger(item.targetStock)}). Pertimbangkan menahan pembelian baru.`,
+      badge: 'Overstock',
+      tone: 'warning' as const,
+    }));
+    const resultItems = isOverstockQuery
+      ? overDisplayItems
+      : isLowStockQuery
+        ? lowDisplayItems
+        : [...lowDisplayItems, ...overDisplayItems];
+
     const invValLabel = formatRupiah(snapshot.inventory.totalInventoryValue);
+    const poEstLabel = formatRupiah(snapshot.inventory.totalRestockEstimate);
     return finalizeResponse({
       ...base,
       headline: isValueQuery
@@ -1728,13 +1762,13 @@ function buildLocalResponse(
             ? `${formatInteger(low.length)} SKU perlu segera direstock`
             : 'Seluruh SKU aktif berada di atas batas reorder point',
       summary: isValueQuery
-        ? `Tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif (${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual). Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum dengan estimasi total PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)}.`
+        ? `Tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif (${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual). Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum${options.canViewCogs ? ` dengan estimasi total PO ${poEstLabel}` : ''}.`
         : isOverstockQuery
           ? over.length > 0
             ? `Ditemukan ${formatInteger(over.length)} SKU melebihi ambang target persediaan. Pertimbangkan menahan pembelian baru sementara waktu.`
             : `Seluruh ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif berada dalam batas target persediaan (0 overstock).`
           : low.length > 0
-            ? `Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum dengan estimasi total PO ${formatRupiah(snapshot.inventory.totalRestockEstimate)} dari ${formatInteger(snapshot.inventory.suggestedPoSupplierCount)} pemasok.${options.canViewCogs ? ` Total nilai persediaan layak jual saat ini ${invValLabel}.` : ''}`
+            ? `Terdapat ${formatInteger(low.length)} SKU di bawah batas minimum${options.canViewCogs ? ` dengan estimasi total PO ${poEstLabel}` : ''} dari ${formatInteger(snapshot.inventory.suggestedPoSupplierCount)} pemasok.${isLowStockQuery ? ' Daftar diurutkan berdasarkan selisih terhadap reorder point (hanya SKU di bawah ROP).' : ''}${options.canViewCogs ? ` Total nilai persediaan layak jual saat ini ${invValLabel}.` : ''}`
             : `Total ${formatInteger(snapshot.inventory.totalAvailableUnits)} unit layak jual tersebar pada ${formatInteger(snapshot.inventory.totalActiveSku)} SKU aktif.${options.canViewCogs ? ` Nilai persediaan ${invValLabel}.` : ''}`,
       metrics: [
         ...(options.canViewCogs
@@ -1742,23 +1776,20 @@ function buildLocalResponse(
           : []),
         { label: 'Stok Rendah', value: formatInteger(low.length), tone: low.length > 0 ? 'danger' : 'success' },
         { label: 'Stok Berlebih', value: formatInteger(over.length), tone: over.length > 0 ? 'warning' : 'neutral' },
-        { label: 'Estimasi PO', value: formatRupiah(snapshot.inventory.totalRestockEstimate), tone: options.canViewCogs ? 'neutral' : 'brand' },
+        ...(options.canViewCogs
+          ? [{ label: 'Estimasi PO', value: poEstLabel, tone: 'neutral' as const }]
+          : []),
       ],
-      items: [
-        ...low.slice(0, 5).map((item) => ({
-          title: `${item.sku} — ${item.name}`,
-          detail: `Tersedia ${formatInteger(item.availableStock)} ${item.baseUnit} (ROP ${formatInteger(item.reorderPoint)}). Saran restock ${formatInteger(item.estimatedRestockQty)} ${item.baseUnit} (${formatRupiah(item.estimatedRestockCost)}).`,
-          badge: item.daysOfInventory !== null ? `${formatInteger(item.daysOfInventory)} hr tersisa` : 'Prioritas',
-          tone: 'danger' as const,
-        })),
-        ...over.slice(0, 2).map((item) => ({
-          title: `Stok Berlebih: ${item.sku}`,
-          detail: `Tersedia ${formatInteger(item.availableStock)} ${item.baseUnit} (target ${formatInteger(item.targetStock)}). Pertimbangkan menahan pembelian baru.`,
-          badge: 'Overstock',
-          tone: 'warning' as const,
-        })),
+      items: resultItems,
+      notes: [
+        'Copilot bersifat read-only. Gunakan tombol Buat Draf PO pada Dashboard untuk menindaklanjuti restock.',
+        ...(isLowStockQuery
+          ? ['Ranking stok rendah memakai selisih stok terhadap reorder point (bukan perbandingan lintas satuan mentah).']
+          : []),
+        ...(!options.canViewCogs
+          ? ['Nominal biaya/HPP dan estimasi biaya PO disembunyikan sesuai izin peran aktif (RBAC simulasi).']
+          : []),
       ],
-      notes: ['Copilot bersifat read-only. Gunakan tombol Buat Draf PO pada Dashboard untuk menindaklanjuti restock.'],
     }, [], greetingPrefix);
   }
 
@@ -1769,6 +1800,26 @@ function buildLocalResponse(
     const isLeadTimeQuery = /lead\s*time|lama kirim|estimasi kirim/.test(qNormalized);
     const isPoHistoryQuery = /riwayat pengadaan|status po/.test(qNormalized);
     const totalPoEst = snapshot.inventory.totalRestockEstimate;
+
+    if (isBudgetQuery && !options.canViewCogs) {
+      return finalizeResponse({
+        ...base,
+        headline: 'Akses estimasi anggaran pengadaan (HPP) dibatasi pada peran saat ini',
+        summary: `Terdapat ${formatInteger(priorityList.length)} supplier yang memiliki SKU di bawah batas minimum (${formatInteger(sup.totalPurchaseOrders)} PO tercatat). Beralih ke peran Pemilik untuk melihat estimasi biaya pengadaan berbasis HPP.`,
+        metrics: [
+          { label: 'Supplier Prioritas', value: formatInteger(priorityList.length), tone: priorityList.length > 0 ? 'danger' : 'success' },
+          { label: 'Total Supplier', value: formatInteger(sup.totalSuppliers), tone: 'neutral' },
+          { label: 'Total PO Tercatat', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
+        ],
+        items: priorityList.slice(0, 5).map((s, idx) => ({
+          title: `#${idx + 1} ${s.name}`,
+          detail: `${formatInteger(s.lowStockSkuCount)} SKU menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${s.phone}.`,
+          badge: `${formatInteger(s.lowStockSkuCount)} SKU menipis`,
+          tone: idx === 0 ? 'danger' : 'warning',
+        })),
+        notes: ['Nominal estimasi biaya PO dihitung dari HPP batch sehingga dibatasi oleh RBAC simulasi.'],
+      }, [], greetingPrefix);
+    }
 
     if (isBudgetQuery && priorityList.length > 0) {
       const topSup = priorityList[0]!;
@@ -1800,26 +1851,33 @@ function buildLocalResponse(
       headline: isPoHistoryQuery
         ? `Tercatat ${formatInteger(sup.totalPurchaseOrders)} Purchase Order dari ${formatInteger(sup.totalSuppliers)} supplier`
         : priorityList.length > 0
-          ? `${formatInteger(priorityList.length)} supplier prioritas restock (${formatRupiah(totalPoEst)})`
+          ? `${formatInteger(priorityList.length)} supplier prioritas restock${options.canViewCogs ? ` (${formatRupiah(totalPoEst)})` : ''}`
           : `${formatInteger(sup.totalSuppliers)} supplier aktif · belum ada kebutuhan PO mendesak`,
       summary: isLeadTimeQuery
         ? `Rata-rata dan daftar estimasi waktu pengiriman (lead time) dari ${formatInteger(sup.totalSuppliers)} supplier terdaftar ditampilkan di bawah ini.`
         : priorityList.length > 0
-          ? `Supplier dengan kebutuhan restock terbesar adalah ${priorityList[0]!.name} (${formatInteger(priorityList[0]!.lowStockSkuCount)} SKU di bawah batas minimum, estimasi ${formatRupiah(priorityList[0]!.suggestedPoCost)}, lead time ${formatInteger(priorityList[0]!.leadTimeDays)} hari).`
+          ? `Supplier dengan kebutuhan restock terbesar adalah ${priorityList[0]!.name} (${formatInteger(priorityList[0]!.lowStockSkuCount)} SKU di bawah batas minimum${options.canViewCogs ? `, estimasi ${formatRupiah(priorityList[0]!.suggestedPoCost)}` : ''}, lead time ${formatInteger(priorityList[0]!.leadTimeDays)} hari).`
           : `Seluruh SKU aktif pada ${formatInteger(sup.totalSuppliers)} supplier saat ini berada di atas batas reorder point.`,
       metrics: [
         { label: 'Total Supplier', value: formatInteger(sup.totalSuppliers), tone: 'brand' },
         { label: 'Perlu Restock', value: formatInteger(priorityList.length), tone: priorityList.length > 0 ? 'warning' : 'success' },
-        { label: 'Est. Total PO', value: formatRupiah(totalPoEst), tone: 'neutral' },
+        ...(options.canViewCogs
+          ? [{ label: 'Est. Total PO', value: formatRupiah(totalPoEst), tone: 'neutral' as const }]
+          : []),
         { label: 'Riwayat PO', value: formatInteger(sup.totalPurchaseOrders), tone: 'neutral' },
       ],
       items: displayList.slice(0, 6).map((s) => ({
         title: s.name,
-        detail: `${formatInteger(s.activeSkuCount)} SKU aktif · ${formatInteger(s.lowStockSkuCount)} menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${formatInteger(s.purchaseOrderCount)} PO tercatat${s.suggestedPoCost > 0 ? ` · est. PO ${formatRupiah(s.suggestedPoCost)}` : ''}.`,
+        detail: `${formatInteger(s.activeSkuCount)} SKU aktif · ${formatInteger(s.lowStockSkuCount)} menipis · lead time ${formatInteger(s.leadTimeDays)} hari · ${formatInteger(s.purchaseOrderCount)} PO tercatat${options.canViewCogs && s.suggestedPoCost > 0 ? ` · est. PO ${formatRupiah(s.suggestedPoCost)}` : ''}.`,
         badge: s.lowStockSkuCount > 0 ? `${formatInteger(s.lowStockSkuCount)} perlu PO` : `${formatInteger(s.leadTimeDays)} hr kirim`,
         tone: s.lowStockSkuCount > 0 ? 'danger' : 'neutral',
       })),
-      notes: ['Data supplier dan estimasi biaya PO diturunkan langsung dari katalog produk dan reorder point aktif.'],
+      notes: [
+        'Data supplier dan riwayat PO diturunkan langsung dari katalog produk dan reorder point aktif.',
+        ...(!options.canViewCogs
+          ? ['Nominal estimasi biaya PO disembunyikan sesuai izin peran aktif (RBAC simulasi).']
+          : []),
+      ],
     }, [], greetingPrefix);
   }
 
