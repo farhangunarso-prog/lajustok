@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { createSeedState } from '../../data/seedData.ts';
 import {
   buildCsvString,
@@ -6,7 +8,7 @@ import {
   parseAndValidateBackupJson,
   serializeBackupJson,
 } from '../exportUtils.ts';
-import { formatDualUnit, formatRupiah } from '../format.ts';
+import { formatDualUnit, formatRupiah, toLocalIsoDate } from '../format.ts';
 import {
   LEGACY_BACKUP_STORAGE_KEY,
   STORAGE_KEY,
@@ -17,6 +19,11 @@ import {
 import { computeMetrics, addProduct, checkoutCart } from '../inventoryEngine.ts';
 import { computePeriodKpiSummary } from '../presentation.ts';
 import { buildBiContextSnapshot } from '../biAnalytics.ts';
+import { isBatchExpired, isBatchSellable } from '../engine/shared.ts';
+import { ToastProvider } from '../../components/ui/Toast.tsx';
+import { AuthProvider } from '../../state/AuthContext.tsx';
+import { RoleProvider } from '../../state/RoleContext.tsx';
+import { InventoryProvider, syncReferenceDate, useInventory } from '../../state/InventoryContext.tsx';
 
 const REF_DATE = '2026-12-22';
 
@@ -321,5 +328,200 @@ describe('storage & exportUtils — Ketahanan State, Reset Demo, CSV & JSON Back
     const failedSave = loadInventoryState(ref, quotaStorage);
     expect(failedSave.warning).toMatch(/Gagal menyimpan data ke localStorage/i);
     expect(failedSave.warning).toMatch(/QuotaExceededError/i);
+  });
+});
+
+describe('referenceDate sync — loadInventoryState & replaceState normalization', () => {
+  it('data 24 Des dibuka 27 Des memakai 27 Des tanpa mengubah stok/tx lama, blokir barang expired < 27 Des, & restore backup 24 Des', () => {
+    const store = new Map<string, string>();
+    const memStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+
+    // 1. Buat data valid pada 24 Desember 2026
+    const dec24 = '2026-12-24';
+    const dec27 = '2026-12-27';
+    const baseState = createSeedState(dec24);
+    const expiringProduct = baseState.products[0]!;
+    const oldBatchSnapshot = baseState.batches.map((b) => ({ ...b }));
+    const oldTxSnapshot = baseState.transactions.map((t) => ({ ...t }));
+    store.set(STORAGE_KEY, JSON.stringify(baseState));
+
+    // 2. Buka kembali pada 27 Desember 2026 -> referenceDate langsung 27 Des, stok & tx lama tidak berubah
+    const reloaded = loadInventoryState(dec27, memStorage);
+    expect(reloaded.recoveredFromCorruption).toBe(false);
+    expect(reloaded.migratedFromLegacySeed).toBeUndefined();
+    expect(reloaded.state.referenceDate).toBe(dec27);
+    expect(reloaded.state.batches).toEqual(oldBatchSnapshot);
+    expect(reloaded.state.transactions).toEqual(oldTxSnapshot);
+
+    // 3. Transaksi baru menggunakan businessDate 27 Desember 2026
+    const sale = checkoutCart(reloaded.state, {
+      customerName: 'Uji Tanggal Baru',
+      paymentMethod: 'TUNAI',
+      lines: [{ lineId: 'l-new', productId: expiringProduct.id, unitName: expiringProduct.baseUnit, qty: 1, priceTier: 'RETAIL' }],
+    });
+    expect(sale.ok).toBe(true);
+    if (sale.ok) {
+      expect(sale.record.businessDate).toBe(dec27);
+    }
+
+    // 4. Batas kedaluwarsa sesuai aturan bisnis existing (isBatchSellable: expiryDate >= referenceDate)
+    const exp26State = {
+      ...reloaded.state,
+      batches: reloaded.state.batches.map((b) =>
+        b.productId === expiringProduct.id ? { ...b, expiryDate: '2026-12-26' } : b,
+      ),
+    };
+    const batch26 = exp26State.batches.find((b) => b.productId === expiringProduct.id && b.status === 'ACTIVE' && b.remainingBaseQty > 0)!;
+    expect(isBatchExpired(batch26, dec27)).toBe(true);
+    expect(isBatchSellable(batch26, dec27)).toBe(false);
+    const blockedSale = checkoutCart(exp26State, {
+      customerName: 'Uji Expired 26 Des',
+      paymentMethod: 'TUNAI',
+      lines: [{ lineId: 'l-exp', productId: expiringProduct.id, unitName: expiringProduct.baseUnit, qty: 1, priceTier: 'RETAIL' }],
+    });
+    expect(blockedSale.ok).toBe(false);
+
+    const exp27State = {
+      ...reloaded.state,
+      batches: reloaded.state.batches.map((b) =>
+        b.productId === expiringProduct.id ? { ...b, expiryDate: '2026-12-27' } : b,
+      ),
+    };
+    const batch27 = exp27State.batches.find((b) => b.productId === expiringProduct.id && b.status === 'ACTIVE' && b.remainingBaseQty > 0)!;
+    expect(isBatchExpired(batch27, dec27)).toBe(false);
+    expect(isBatchSellable(batch27, dec27)).toBe(true);
+    const allowedSale27 = checkoutCart(exp27State, {
+      customerName: 'Uji Tepat Hari H 27 Des',
+      paymentMethod: 'TUNAI',
+      lines: [{ lineId: 'l-hday', productId: expiringProduct.id, unitName: expiringProduct.baseUnit, qty: 1, priceTier: 'RETAIL' }],
+    });
+    expect(allowedSale27.ok).toBe(true);
+    if (allowedSale27.ok) {
+      expect(allowedSale27.record.businessDate).toBe(dec27);
+    }
+
+    // 5. Restore backup 24 Des pada 27 Des -> syncReferenceDate menormalkan ke 27 Des tanpa kehilangan data
+    const backupJson = serializeBackupJson(baseState, '2026-12-24T12:00:00Z');
+    const parsedBackup = parseAndValidateBackupJson(backupJson);
+    expect(parsedBackup.ok).toBe(true);
+    if (parsedBackup.ok) {
+      const normalized = syncReferenceDate(parsedBackup.state, dec27);
+      expect(normalized.referenceDate).toBe(dec27);
+      expect(normalized.products.length).toBe(baseState.products.length);
+      expect(normalized.batches).toEqual(baseState.batches);
+      expect(normalized.transactions).toEqual(baseState.transactions);
+    }
+
+    // 6. Backup rusak tetap ditolak & memicu pemulihan state pada referenceDate hari ini
+    const corrupted = parseAndValidateBackupJson('{rusak');
+    expect(corrupted.ok).toBe(false);
+    store.set(STORAGE_KEY, '{rusak');
+    const recovered = loadInventoryState(dec27, memStorage);
+    expect(recovered.recoveredFromCorruption).toBe(true);
+    expect(recovered.state.referenceDate).toBe(dec27);
+  });
+
+  it('replaceState sesungguhnya menormalkan referenceDate sebelum menulis localStorage dan memperbarui React state', () => {
+    const store = new Map<string, string>();
+    const writeLog: string[] = [];
+    const mockLocalStorage: Storage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => {
+        store.clear();
+      },
+      getItem: (key: string) => store.get(key) ?? null,
+      key: (index: number) => Array.from(store.keys())[index] ?? null,
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      setItem: (key: string, value: string) => {
+        if (key === STORAGE_KEY) {
+          writeLog.push(value);
+        }
+        store.set(key, value);
+      },
+    };
+
+    const originalDesc = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: mockLocalStorage,
+    });
+    const prevActEnv = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let capturedApi: ReturnType<typeof useInventory> | null = null;
+
+    function Probe() {
+      capturedApi = useInventory();
+      return null;
+    }
+
+    try {
+      act(() => {
+        root.render(
+          React.createElement(
+            ToastProvider,
+            null,
+            React.createElement(
+              AuthProvider,
+              null,
+              React.createElement(
+                RoleProvider,
+                null,
+                React.createElement(InventoryProvider, null, React.createElement(Probe)),
+              ),
+            ),
+          ),
+        );
+      });
+
+      expect(capturedApi).not.toBeNull();
+      const today = toLocalIsoDate();
+      const staleBackup = createSeedState('2026-12-24');
+      writeLog.length = 0;
+
+      let ok = false;
+      act(() => {
+        ok = capturedApi!.replaceState(staleBackup);
+      });
+
+      expect(ok).toBe(true);
+      // 1. localStorage langsung menerima referenceDate hari ini (bukan 2026-12-24)
+      expect(writeLog.length).toBeGreaterThanOrEqual(1);
+      const firstSaved = JSON.parse(writeLog[0]!) as {
+        referenceDate: string;
+        batches: typeof staleBackup.batches;
+        transactions: typeof staleBackup.transactions;
+      };
+      expect(firstSaved.referenceDate).toBe(today);
+      expect(firstSaved.batches).toEqual(staleBackup.batches);
+      expect(firstSaved.transactions).toEqual(staleBackup.transactions);
+
+      // 2. React state juga memakai referenceDate hari ini tanpa kehilangan data
+      expect(capturedApi!.state.referenceDate).toBe(today);
+      expect(capturedApi!.state.products.length).toBe(staleBackup.products.length);
+      expect(capturedApi!.state.batches).toEqual(staleBackup.batches);
+      expect(capturedApi!.state.transactions).toEqual(staleBackup.transactions);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      if (originalDesc) {
+        Object.defineProperty(window, 'localStorage', originalDesc);
+      }
+    }
   });
 });

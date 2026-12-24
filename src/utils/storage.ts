@@ -506,7 +506,7 @@ export function loadInventoryState(
         };
       }
       return {
-        state: parsed,
+        state: { ...parsed, referenceDate },
         recoveredFromCorruption: false,
       };
     }
