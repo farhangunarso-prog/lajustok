@@ -1400,8 +1400,8 @@ function buildLocalResponse(
           items.push({
             title: r.title,
             detail: r.reason,
-            badge: r.priority === 'HIGH' ? 'Tinggi' : 'Sedang',
-            tone: r.priority === 'HIGH' ? 'danger' : 'warning',
+            badge: r.priority === 'HIGH' ? 'Tinggi' : r.priority === 'MEDIUM' ? 'Sedang' : 'Rendah',
+            tone: r.priority === 'HIGH' ? 'danger' : r.priority === 'MEDIUM' ? 'warning' : 'neutral',
           });
         }
       }
@@ -2035,13 +2035,18 @@ function buildLocalResponse(
         { label: 'Prioritas Sedang', value: formatInteger(snapshot.recommendations.filter((r) => r.priority === 'MEDIUM').length), tone: 'warning' },
         { label: 'Total Saran', value: formatInteger(snapshot.recommendations.length), tone: 'brand' },
       ],
-      items: snapshot.recommendations.map((r) => ({
-        title: r.title,
-        detail: `${r.reason} (${r.supportingData})`,
-        badge: r.priority === 'HIGH' ? 'Tinggi' : r.priority === 'MEDIUM' ? 'Sedang' : 'Rendah',
-        tone: r.priority === 'HIGH' ? 'danger' as const : r.priority === 'MEDIUM' ? 'warning' as const : 'neutral' as const,
-      })),
-      notes: ['Tidak ada perubahan data yang dieksekusi otomatis — seluruh keputusan tetap berada pada pengguna.'],
+      items: snapshot.recommendations
+        .filter((r) => options.canViewCogs || r.category !== 'PROFIT')
+        .map((r) => ({
+          title: r.title,
+          detail: `${r.reason} (${options.canViewCogs ? r.supportingData : (r.supportingDataNoCogs ?? r.supportingData)})`,
+          badge: r.priority === 'HIGH' ? 'Tinggi' : r.priority === 'MEDIUM' ? 'Sedang' : 'Rendah',
+          tone: r.priority === 'HIGH' ? 'danger' as const : r.priority === 'MEDIUM' ? 'warning' as const : 'neutral' as const,
+        })),
+      notes: [
+        'Tidak ada perubahan data yang dieksekusi otomatis — seluruh keputusan tetap berada pada pengguna.',
+        ...(!options.canViewCogs ? ['Nominal HPP/margin disembunyikan sesuai izin peran aktif (RBAC simulasi).'] : []),
+      ],
     },
     snapshot.recommendations.map((r) => r.title),
   );

@@ -83,6 +83,7 @@ export interface BiRecommendation {
   readonly title: string;
   readonly reason: string;
   readonly supportingData: string;
+  readonly supportingDataNoCogs?: string;
 }
 
 /**
@@ -474,19 +475,64 @@ export function buildBiContextSnapshot(
       title: `Karantina & write-off ${expiredBatches.length} batch kedaluwarsa`,
       reason: 'Batch yang sudah melewati tanggal kedaluwarsa otomatis diblokir FEFO dan tidak boleh kembali ke peredaran.',
       supportingData: `${expiredBatches.length} batch · estimasi nilai HPP Rp${totalExpiredLossRisk.toLocaleString('id-ID')}`,
+      supportingDataNoCogs: `${expiredBatches.length} batch kedaluwarsa`,
     });
   }
 
-  const urgentBatch = expiringSoonBatches.find((b) => b.daysLeft <= 14);
-  if (urgentBatch) {
-    recommendations.push({
-      id: `rec-fefo-${urgentBatch.batchId}`,
-      priority: urgentBatch.daysLeft <= 7 ? 'HIGH' : 'MEDIUM',
-      category: 'FEFO_EXPIRY',
-      title: `Prioritaskan penjualan clearance ${urgentBatch.productName}`,
-      reason: `Batch ${urgentBatch.batchCode} tersisa ${urgentBatch.daysLeft} hari sebelum kedaluwarsa. Gunakan simulasi Margin Rescue untuk menekan risiko kerugian.`,
-      supportingData: `${urgentBatch.remainingBaseQty} ${urgentBatch.baseUnit} · risiko HPP Rp${urgentBatch.atRiskValue.toLocaleString('id-ID')}`,
-    });
+  // Rekomendasi individual untuk SELURUH batch aktif 0–30 hari (tidak digabung / tidak hanya .find())
+  const seenBatchIds = new Set<string>();
+  const orderedExpiringBatches = expiringSoonBatches
+    .filter((b) => b.daysLeft >= 0 && b.daysLeft <= 30 && b.remainingBaseQty > 0)
+    .toSorted(
+      (a, b) =>
+        a.daysLeft - b.daysLeft ||
+        a.expiryDate.localeCompare(b.expiryDate) ||
+        a.batchCode.localeCompare(b.batchCode, 'id-ID') ||
+        a.batchId.localeCompare(b.batchId),
+    );
+
+  for (const batch of orderedExpiringBatches) {
+    if (seenBatchIds.has(batch.batchId)) {
+      continue;
+    }
+    seenBatchIds.add(batch.batchId);
+
+    const priority: BiRecommendation['priority'] =
+      batch.daysLeft <= 7 ? 'HIGH' : batch.daysLeft <= 14 ? 'MEDIUM' : 'LOW';
+    const qtyAndDate = `${batch.remainingBaseQty} ${batch.baseUnit} · exp ${batch.expiryDate}`;
+    const supportingData = `${qtyAndDate} · risiko HPP Rp${batch.atRiskValue.toLocaleString('id-ID')}`;
+
+    if (batch.daysLeft <= 7) {
+      recommendations.push({
+        id: `rec-fefo-${batch.batchId}`,
+        priority,
+        category: 'FEFO_EXPIRY',
+        title: `Clearance segera: ${batch.productName} (Batch ${batch.batchCode})`,
+        reason: `Batch ${batch.batchCode} tersisa ${batch.daysLeft} hari sebelum kedaluwarsa (${batch.expiryDate}). Prioritaskan clearance segera dan evaluasi diskon dengan mempertimbangkan margin.`,
+        supportingData,
+        supportingDataNoCogs: qtyAndDate,
+      });
+    } else if (batch.daysLeft <= 14) {
+      recommendations.push({
+        id: `rec-fefo-${batch.batchId}`,
+        priority,
+        category: 'FEFO_EXPIRY',
+        title: `Bundling/promo terarah: ${batch.productName} (Batch ${batch.batchCode})`,
+        reason: `Batch ${batch.batchCode} tersisa ${batch.daysLeft} hari sebelum kedaluwarsa (${batch.expiryDate}). Tawarkan bundling atau promo terarah untuk mempercepat perputaran stok.`,
+        supportingData,
+        supportingDataNoCogs: qtyAndDate,
+      });
+    } else {
+      recommendations.push({
+        id: `rec-fefo-${batch.batchId}`,
+        priority,
+        category: 'FEFO_EXPIRY',
+        title: `Pantau & prioritaskan FEFO: ${batch.productName} (Batch ${batch.batchCode})`,
+        reason: `Batch ${batch.batchCode} tersisa ${batch.daysLeft} hari sebelum kedaluwarsa (${batch.expiryDate}). Pantau stok harian dan pastikan keluar lebih dulu sesuai prioritas FEFO.`,
+        supportingData,
+        supportingDataNoCogs: qtyAndDate,
+      });
+    }
   }
 
   if (lowStockItems.length > 0) {
@@ -498,6 +544,7 @@ export function buildBiContextSnapshot(
       title: `Segera buat Draf PO untuk ${lowStockItems.length} SKU stok menipis`,
       reason: `Stok layak jual (${names}${lowStockItems.length > 2 ? ', dll.' : ''}) sudah berada di bawah batas reorder point.`,
       supportingData: `Estimasi total PO Rp${totalRestockEstimate.toLocaleString('id-ID')} dari ${metrics.suggestedOrdersBySupplier.length} pemasok`,
+      supportingDataNoCogs: `${lowStockItems.length} SKU dari ${metrics.suggestedOrdersBySupplier.length} pemasok`,
     });
   }
 
@@ -510,6 +557,7 @@ export function buildBiContextSnapshot(
       title: `Evaluasi harga/HPP ${lowMargin.name}`,
       reason: 'Margin kotor produk ini di bawah 20% pada periode aktif sehingga rentan tergerus diskon atau biaya operasional.',
       supportingData: `Margin ${lowMargin.marginPct.toFixed(1).replace('.', ',')}% · omzet bersih Rp${lowMargin.netRevenue.toLocaleString('id-ID')}`,
+      supportingDataNoCogs: 'Akses detail margin & omzet dibatasi sesuai peran',
     });
   }
 
@@ -521,8 +569,16 @@ export function buildBiContextSnapshot(
       title: `Tinjau ${slowProducts.length} SKU tanpa pergerakan dalam ${periodDays} hari`,
       reason: 'Produk tanpa penjualan menahan modal kerja di persediaan.',
       supportingData: slowProducts.slice(0, 3).map((p) => p.sku).join(', '),
+      supportingDataNoCogs: slowProducts.slice(0, 3).map((p) => p.sku).join(', '),
     });
   }
+
+  const priorityRank: Readonly<Record<BiRecommendation['priority'], number>> = {
+    HIGH: 0,
+    MEDIUM: 1,
+    LOW: 2,
+  };
+  recommendations.sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority]);
 
   return {
     referenceDate,
