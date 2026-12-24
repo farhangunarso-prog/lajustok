@@ -119,15 +119,17 @@ npm run verify
 
 Rincian lengkap setiap berkas dan skenario tersedia di [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md).
 
-| Lapisan | Berkas | Jumlah Kasus Uji Aktual | CI GitHub Actions (Node.js 20, `eea972e`) | Lokal (Node.js `v26.12.1`) |
+| Lapisan | Berkas | Jumlah Kasus Uji Aktual | CI GitHub Actions (Node.js 20) | Lokal (Node.js `v26.12.1`) |
 | --- | --- | :---: | --- | --- |
-| **TypeScript (`tsc --noEmit`)** | Seluruh proyek | Strict typecheck | **`success`** | **0 error** *(PR #11)* |
-| **Vitest (Unit & Integration)** | **12 berkas** | **325 kasus uji** (`121` `it(` + `9` `it.each(`) | **`success`** *(run `51517925083`)* | **316 lulus / 9 gagal**\* |
-| **Production Build (`vite build`)** | Seluruh proyek | Bundle produksi | **`success`** | **PASS** *(PR #11)* |
-| **Playwright E2E (Chromium)** | **1 berkas** (`e2e/lajustok.spec.ts`) | **18 kasus uji** (`6` skenario × `3` viewport) | **`success`** *(run `51517925083`)* | *Tidak dijalankan ulang pada audit docs* |
+| **TypeScript (`tsc --noEmit`)** | Seluruh proyek | Strict typecheck | **PASS** *(PR #17 & `5f61f18`)* | **0 error** |
+| **Vitest (Unit & Integration)** | **15 berkas** | **340 tes** | **PASS** *(15 file, 340 tes)* | **331 lulus / 9 gagal**\* |
+| **Production Build (`vite build`)** | Seluruh proyek | Bundle produksi | **PASS** *(PR #17 & `5f61f18`)* | **PASS** |
+| **Playwright E2E (Chromium)** | **1 berkas** (`e2e/lajustok.spec.ts`) | **18 tes** (`6` skenario × `3` viewport) | **PASS** *(18/18 pada 3 viewport)* | *Tidak dijalankan ulang pada audit docs* |
 
-- **Run CI terbaru (`main`, pasca-merge PR #11):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51517925083 (`CI Verification`, `completed / success`, `2026-12-24T05:28:14Z`).
-- \* **Catatan Lingkungan Lokal:** Node.js 20 tidak terpasang di mesin audit lokal (hanya Node.js `v26.12.1`). Sebanyak **11/12 berkas (316/316)** lulus secara lokal; hanya `src/utils/__tests__/storage.test.ts` (9 kasus) gagal akibat peringatan eksperimental Node.js 26 (`localStorage is not available because --localstorage-file was not provided`). Pada **CI GitHub Actions (Node.js 20)**, langkah `npx vitest run` selesai dengan status **`success`**. Lihat detail di [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md).
+- **GitHub Actions CI PR #17 (`fix/bi-copilot-rbac-supplier-ux`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51547964278 (Node.js 20 — TypeScript PASS, Vitest **15 test files / 340 tests PASS**, Production build PASS, Playwright **18/18 PASS** pada 3 viewport).
+- **GitHub Actions CI `main` (pasca-merge PR #17, `5f61f18`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51548327804 (Node.js 20 — TypeScript PASS, Vitest **15 test files / 340 tests PASS**, Production build PASS, Playwright **18/18 PASS** pada 3 viewport).
+- **Keterbatasan cakupan E2E:** Unit/integration test (Vitest) terpisah dari Playwright E2E. Belum seluruh interaksi BI Copilot terbaru — termasuk indikator *loading* asinkron dan tombol `Coba lagi` saat request proxy gagal — tercakup oleh pengujian E2E otomatis.
+- \* **Catatan Lingkungan Lokal:** Node.js 20 tidak terpasang di mesin audit lokal (hanya Node.js `v26.12.1`). Sebanyak **14/15 berkas (331/331)** lulus secara lokal; hanya `src/utils/__tests__/storage.test.ts` (9 kasus) gagal akibat peringatan eksperimental Node.js 26 (`localStorage is not available because --localstorage-file was not provided`). Pada **CI GitHub Actions (Node.js 20)**, seluruh **15 berkas / 340 tes** berstatus **PASS**. Lihat detail di [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md).
 
 ---
 
@@ -147,6 +149,7 @@ Rincian lengkap setiap berkas dan skenario tersedia di [docs/TESTING-REPORT.md](
 - **Repository GitHub:** https://github.com/farhangunarso-prog/lajustok
 - **GitHub Actions CI:** https://github.com/farhangunarso-prog/lajustok/actions/workflows/ci.yml
 - **Laporan & Panduan Pengujian:** [docs/TESTING-REPORT.md](./docs/TESTING-REPORT.md)
+- **Arsitektur Sistem (Pure Demo Mode):** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 - **Panduan Penggunaan:** [docs/PANDUAN-PENGGUNAAN.md](./docs/PANDUAN-PENGGUNAAN.md)
 - **Dokumen Submission (PDF 5 halaman):** [docs/LAJUSTOK-AXIS-2026.pdf](./docs/LAJUSTOK-AXIS-2026.pdf)
 - **Dokumen Ringkasan (HTML / Markdown):** [docs/SUBMISSION-PDF.html](./docs/SUBMISSION-PDF.html) & [docs/SUBMISSION-SUMMARY.md](./docs/SUBMISSION-SUMMARY.md)

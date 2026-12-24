@@ -1,31 +1,49 @@
 # Arsitektur Sistem — LajuStok (AXIS 2026 | Kategori A)
 
-Dokumen ini merangkum arsitektur modul, *state machine* transaksi, skema data (ERD), serta matriks keterlacakan kebutuhan Kategori A sebagai referensi teknis dan bahan penyusunan dokumen ringkasan PDF (3–5 halaman).
+Dokumen ini merangkum arsitektur runtime aktual **LAJUSTOK** pada deployment kompetisi (**Pure Demo Mode**), *state machine* transaksi, skema data (ERD), serta matriks keterlacakan kebutuhan Kategori A.
 
 ---
 
-## 1. Arsitektur Modul (Dual-Mode Clean Architecture: Supabase RLS + Local Sandbox)
+## 1. Arsitektur Runtime Aktual (Pure Demo Mode)
 
-Seluruh logika bisnis inventori ditempatkan sebagai fungsi murni & atomik di lapisan domain (`src/utils/inventoryEngine.ts`) tanpa ketergantungan React atau DOM. Lapisan penyimpanan dan autentikasi menggunakan **Dual-Mode Repository Pattern** (`PRODUCTION_AUTH_IMPLEMENTED = true`) yang otomatis terhubung ke **Supabase Auth + PostgreSQL RLS** saat variabel lingkungan Cloud tersedia, atau beralih mulus ke **Local Sandbox (`localStorage` berversi)** untuk evaluasi offline dan pengujian E2E deterministik.
+Pada deployment kompetisi (`https://lajustok.pages.dev/`), LAJUSTOK berjalan sepenuhnya dalam **Pure Demo Mode**:
+- **Penyimpanan aktif:** JSON seed deterministik (`src/data/seedData.ts`) dan `localStorage` berversi (`lajustok_state_v1`).
+- **Tidak ada backend database aktif:** tidak ada Supabase Auth aktif, tidak ada PostgreSQL/RLS aktif, dan tidak ada layar login atau registrasi produksi.
+- **Simulasi peran (RBAC frontend):** peran `Pemilik`, `Kasir`, dan `Gudang` dikelola melalui `RoleContext` di frontend (beserta `AuthContext` mode `sandbox`). **Simulasi RBAC frontend ini bukan mekanisme keamanan backend maupun autentikasi produksi.**
+- **Domain logic di frontend:** seluruh perhitungan inventori dan alokasi FEFO berada sebagai fungsi murni & atomik di `src/utils/inventoryEngine.ts`.
 
 ```mermaid
 flowchart TD
-    UI["Lapisan UI React (LoginScreen, Dashboard, Katalog, PO, Kasir, Ledger, Opname)"]
-    Auth["AuthContext + RoleContext (JWT Supabase / Lock Peran public.profiles)"]
-    Ctx["InventoryContext (Optimistic State + Rollback bila RLS Menolak)"]
-    Engine["inventoryEngine.ts (Fungsi Murni & Atomik FEFO)"]
-    Repo["inventoryRepository.ts (Dual-Mode Repository Abstraction)"]
-    Supa["SupabaseRepository (@supabase/supabase-js Dynamic Import + RPC FOR UPDATE)"]
-    Local["LocalRepository (storage.ts · localStorage v1 + Auto-Recovery)"]
+    UI["React UI (Dashboard, Katalog, PO, Kasir, Kartu Stok, Opname)"]
+    Role["RoleContext (Simulasi Pemilik / Kasir / Gudang · Non-Backend)"]
+    Engine["Inventory Engine (inventoryEngine.ts · Fungsi Murni & Atomik FEFO)"]
+    Local["localStorage (storage.ts · lajustok_state_v1 + Seed JSON Deterministik)"]
 
-    UI --> Auth
-    UI --> Ctx
-    Ctx --> Engine
-    Ctx --> Repo
-    Auth --> Supa
-    Repo --> Supa
-    Repo --> Local
+    UI --> Role
+    UI --> Engine
+    Role --> UI
+    Engine --> Local
+    Local --> UI
 ```
+
+### Arsitektur BI Copilot (Read-Only, Hybrid Opsional)
+
+```mermaid
+flowchart LR
+    Q["Pertanyaan Pengguna"]
+    Copilot["biCopilotService.ts (Local Analytics · Selalu Aktif)"]
+    Proxy["Cloudflare Pages Function (functions/api/bi-copilot.ts · Opsional jika GEMINI_API_KEY aktif)"]
+    Guard["Validasi Respons & RBAC (Grounding Angka/Tanggal + Sanitasi HPP)"]
+    View["UI BI Copilot Drawer (Label jujur: Analisis AI / Analisis lokal)"]
+
+    Q --> Copilot
+    Q -. "Opsional bila API key tersedia" .-> Proxy
+    Copilot --> Guard
+    Proxy --> Guard
+    Guard --> View
+```
+
+> **Status Referensi Historis / Rancangan Masa Depan:** Berkas SQL (`supabase/verify_rls.sql`, migrasi), dependensi `@supabase/supabase-js`, `src/services/supabaseClient.ts`, dan dokumentasi RLS disimpan sebagai **referensi arsitektur opsional / rancangan masa depan** dan **tidak aktif pada deployment kompetisi**.
 
 ### Prinsip Invarian Utama
 1. **Single Source of Truth:** `Product` tidak menyimpan field `stock`. Stok layak jual (`availableStock`) selalu dihitung dinamis dari penjumlahan `remainingBaseQty` batch berstatus `ACTIVE` dengan `expiryDate >= referenceDate`.
@@ -165,11 +183,13 @@ flowchart LR
 | KB-10 | Draf PO 1-klik per supplier + `daysOfInventory` (`null` → `"Belum ada pergerakan"`) | `phase3Helpers.ts`, `DraftPOModal.tsx`, `Dashboard.tsx`, `Catalog.tsx` | `phase3Helpers.test.ts` (pengelompokan supplier & `daysOfInventory === null`) |
 | KB-11 | Stock Opname multi-batch + Saran Promo FEFO bertingkat (exclude expired) | `StockOpnameTab.tsx`, `phase3Helpers.ts`, `Dashboard.tsx` | `inventoryEngine.test.ts` (opname `+`/`-`/`0`) & `phase3Helpers.test.ts` (promo 0..30 hari) |
 | KB-12 | Panduan Uji Juri 60 Detik terverifikasi nyata + Backup/Restore JSON & CSV ketat | `JudgeGuideDrawer.tsx`, `DataBackupModal.tsx`, `exportUtils.ts`, `storage.ts` | `phase3Helpers.test.ts` (`0/3 → 3/3`) & `exportUtils.test.ts` (sanitasi formula ketat + JSON korup) |
-| KB-13 | Mode Produksi Multi-User (`PRODUCTION_AUTH_IMPLEMENTED = true`), Zero-Friction Auto-Login Cloud Demo, PostgreSQL RLS & Atomic FEFO RPC | `supabaseClient.ts`, `inventoryRepository.ts`, `AuthContext.tsx`, `LoginScreen.tsx`, `supabase/migrations/*.sql` | `authAndRepository.test.ts` (11 unit test), `lajustok.spec.ts` Skenario 6 (3 viewport E2E), & `supabase/verify_rls.sql` (10 asersi SQL) |
+| KB-13 | Pure Demo Mode tanpa login + Role Switcher simulasi frontend *(referensi Supabase RLS/RPC tersimpan namun tidak aktif)* | `RoleContext.tsx`, `AuthContext.tsx` (`sandbox`), `storage.ts`, `inventoryRepository.ts` *(referensi non-aktif: `supabaseClient.ts`, `supabase/verify_rls.sql`)* | `authAndRepository.test.ts` (12 unit test), `lajustok.spec.ts` Skenario 6 (3 viewport E2E) *(skrip `supabase/verify_rls.sql` tidak dieksekusi di demo)* |
 
 ---
 
-## 6. Rujukan Pengujian & Keamanan Produksi
+## 6. Rujukan Pengujian & Referensi Arsitektur Masa Depan
 
-- **Rincian 96 Unit Test (6 berkas Vitest) + 18 Tes E2E Playwright + 10 Skenario RLS SQL:** lihat [docs/TESTING-REPORT.md](./TESTING-REPORT.md).
-- **Skema PostgreSQL, Matriks Row Level Security (RLS), Atomic FEFO RPC (`FOR UPDATE`), dan Panduan Cloudflare Pages:** lihat [docs/SECURITY-SUPABASE-RLS.md](./SECURITY-SUPABASE-RLS.md).
+- **Rincian Pengujian Aktual (15 berkas Vitest / 340 tes + 18/18 Playwright E2E di CI Node.js 20):** lihat [docs/TESTING-REPORT.md](./TESTING-REPORT.md).
+  - CI PR #17: https://github.com/farhangunarso-prog/lajustok/actions/runs/51547964278
+  - CI `main` (`5f61f18`, pasca-merge PR #17): https://github.com/farhangunarso-prog/lajustok/actions/runs/51548327804
+- **Referensi Historis / Rancangan Masa Depan (tidak aktif pada deployment kompetisi):** [docs/SECURITY-SUPABASE-RLS.md](./SECURITY-SUPABASE-RLS.md) dan `supabase/verify_rls.sql`.
