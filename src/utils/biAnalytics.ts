@@ -280,8 +280,19 @@ export function buildBiContextSnapshot(
     }
   }
 
+  // Ranking stok rendah berbasis rasio pemenuhan ROP (availableStock / reorderPoint):
+  // semakin kecil rasionya semakin prioritas, aman lintas satuan (Kg/Pcs/Botol) & aman bila ROP = 0.
+  const ropFulfillmentRatio = (item: BiInventoryItem): number => {
+    if (item.reorderPoint <= 0) {
+      return item.availableStock <= 0 ? 0 : Number.POSITIVE_INFINITY;
+    }
+    return item.availableStock / item.reorderPoint;
+  };
   lowStockItems.sort(
-    (a, b) => a.availableStock - a.reorderPoint - (b.availableStock - b.reorderPoint),
+    (a, b) =>
+      ropFulfillmentRatio(a) - ropFulfillmentRatio(b) ||
+      a.availableStock - a.reorderPoint - (b.availableStock - b.reorderPoint) ||
+      a.sku.localeCompare(b.sku, 'id-ID'),
   );
   overstockItems.sort((a, b) => b.availableStock - b.targetStock - (a.availableStock - a.targetStock));
 
