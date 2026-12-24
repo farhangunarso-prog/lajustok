@@ -24,9 +24,11 @@ const SLICE_COLORS = [
 export function InventoryDonutChart({
   slices,
   totalValue,
+  showValues = true,
 }: {
   slices: readonly CategoryCompositionSlice[];
   totalValue: number;
+  showValues?: boolean;
 }) {
   const reduced = usePrefersReducedMotion();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -75,9 +77,14 @@ export function InventoryDonutChart({
   const circumference = 2 * Math.PI * radius;
   const activeSlice = activeIndex !== null ? normalized[activeIndex] ?? null : null;
 
-  const ariaSummary = normalized
-    .map((s) => `${s.category} ${s.pct}% (${formatRupiah(s.value)})`)
-    .join(', ');
+  const totalSkuCount = normalized.reduce((sum, s) => sum + s.skuCount, 0);
+  const ariaLabel = showValues
+    ? `Komposisi nilai persediaan total ${formatRupiah(totalValue)}: ${normalized
+        .map((s) => `${s.category} ${s.pct}% (${formatRupiah(s.value)})`)
+        .join(', ')}`
+    : `Komposisi kategori persediaan (${totalSkuCount} SKU aktif): ${normalized
+        .map((s) => `${s.category} ${s.pct}% (${s.skuCount} SKU)`)
+        .join(', ')}`;
 
   return (
     <div className="flex flex-1 flex-col justify-between gap-4">
@@ -86,7 +93,7 @@ export function InventoryDonutChart({
           className="relative flex shrink-0 items-center justify-center"
           style={{ width: size, height: size }}
           role="img"
-          aria-label={`Komposisi nilai persediaan total ${formatRupiah(totalValue)}: ${ariaSummary}`}
+          aria-label={ariaLabel}
           onMouseLeave={() => setActiveIndex(null)}
         >
           <svg
@@ -139,10 +146,14 @@ export function InventoryDonutChart({
           {/* Center Value */}
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
             <p className="text-sm font-extrabold tracking-tight tabular-nums text-ink">
-              {activeSlice ? formatRupiahCompact(activeSlice.value) : formatRupiahCompact(totalValue)}
+              {showValues
+                ? activeSlice
+                  ? formatRupiahCompact(activeSlice.value)
+                  : formatRupiahCompact(totalValue)
+                : `${activeSlice ? activeSlice.skuCount : totalSkuCount} SKU`}
             </p>
             <p className="mt-0.5 max-w-23 truncate text-[11px] font-medium text-[#5B5B73]">
-              {activeSlice ? activeSlice.category : 'Total Stok'}
+              {activeSlice ? activeSlice.category : showValues ? 'Total Stok' : 'SKU Aktif'}
             </p>
           </div>
         </div>

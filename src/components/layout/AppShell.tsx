@@ -34,7 +34,7 @@ import { ROLE_MATRIX, useRole } from '../../state/RoleContext.tsx';
 import type { UserRole, ViewId } from '../../types/ui.ts';
 import { formatInteger, formatRupiah } from '../../utils/format.ts';
 import { GlobalClock } from './GlobalClock.tsx';
-import { evaluateJudgeGuideProgress, getFefoPromoSuggestions } from '../../utils/phase3Helpers.ts';
+import { getFefoPromoSuggestions } from '../../utils/phase3Helpers.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
@@ -80,7 +80,7 @@ const ROLE_OPTIONS: readonly { id: UserRole; label: string; subtitle: string; in
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { view, params, navigate } = useNav();
-  const { state, metrics, session, storageMode, isCloudSyncing, resetDemo } = useInventory();
+  const { state, metrics, storageMode, isCloudSyncing, resetDemo } = useInventory();
   const { role, permissions, setRole } = useRole();
   const { notify } = useToast();
   const isWideDesktop = useMediaQuery('(min-width: 1280px)');
@@ -112,7 +112,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const current = NAV_ITEMS.find((item) => item.id === view) ?? NAV_ITEMS[0];
   const currentRoleOption = ROLE_OPTIONS.find((opt) => opt.id === role) ?? ROLE_OPTIONS[0];
-  const progress = useMemo(() => evaluateJudgeGuideProgress(state, session), [state, session]);
   const promoAlerts = useMemo(() => getFefoPromoSuggestions(state), [state]);
   const alertTotalCount = metrics.lowStockProductCount + promoAlerts.suggestions.length;
 
@@ -879,14 +878,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Button
                   compact
                   onClick={() => setGuideOpen(true)}
-                  aria-label={`Mode Demo, progres ${progress.completedCount} dari ${progress.totalCount}`}
+                  aria-label="Jelajahi Fitur"
                   className="gap-1.5 px-2 sm:gap-2 sm:px-3"
                 >
                   <ListChecks aria-hidden="true" className="size-4 text-lavender-ink" />
-                  <span className="hidden lg:inline">Mode Demo</span>
-                  <span className="rounded-md bg-lavender-soft px-1.5 py-0.5 text-xs font-bold text-lavender-ink ring-1 ring-[#DDD6FE]">
-                    {progress.completedCount}/{progress.totalCount}
-                  </span>
+                  <span className="hidden sm:inline">Jelajahi Fitur</span>
                 </Button>
               </div>
 
@@ -1176,7 +1172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <JudgeGuideDrawer
             open={guideOpen}
             onClose={() => setGuideOpen(false)}
-            onRequestReset={() => setConfirmReset(true)}
+            onOpenCopilot={() => setCopilotOpen(true)}
           />
         </Suspense>
       ) : null}

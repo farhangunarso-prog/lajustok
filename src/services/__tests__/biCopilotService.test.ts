@@ -8,6 +8,7 @@ import { computePeriodKpiSummary, computeRangeKpiSummary } from '../../utils/pre
 import {
   buildStructuredPromptContext,
   classifyBiIntent,
+  computePaymentMixForRange,
   detectRankingMetric,
   detectTemporalOverride,
   findLeakedInternalFields,
@@ -17,6 +18,12 @@ import {
   normalizeUserFacingText,
   queryBiCopilot,
 } from '../biCopilotService.ts';
+import {
+  clearHistoryForRole,
+  historyStorageKeyForRole,
+  loadHistoryForRole,
+  saveHistoryForRole,
+} from '../../components/copilot/BiCopilotDrawer.tsx';
 
 const REF_DATE = '2026-12-23';
 const OWNER_OPTS = { canViewFinancials: true, canViewCogs: true };
@@ -1273,5 +1280,70 @@ describe('Stage 4 — BI Copilot Service (6 Capabilities, Fallback & Safety)', (
     expect(kasirRes.items.some((i) => i.detail.includes(`lead time ${topSup.leadTimeDays} hari`))).toBe(true);
     expect(JSON.stringify(kasirRes)).not.toContain(formatRupiah(snap.inventory.totalRestockEstimate));
     expect(kasirRes.items.every((i) => !/Rp\d/.test(i.detail) && !/Rp\d/.test(i.badge ?? ''))).toBe(true);
+  });
+
+  it('25. Hotfix BUG 2 (P0): riwayat chat BI Copilot terisolasi per role & tidak terbawa saat berganti peran', async () => {
+    const seed = createSeedState(REF_DATE);
+    const ownerRes = await queryBiCopilot(seed, 'Berapa nilai persediaan?', 30, OWNER_OPTS);
+    const kasirRes = await queryBiCopilot(seed, 'Produk apa yang perlu segera direstock?', 30, KASIR_OPTS);
+
+    expect(historyStorageKeyForRole('ADMIN')).not.toBe(historyStorageKeyForRole('KASIR'));
+    expect(historyStorageKeyForRole('KASIR')).not.toBe(historyStorageKeyForRole('GUDANG'));
+
+    clearHistoryForRole('ADMIN');
+    clearHistoryForRole('KASIR');
+    clearHistoryForRole('GUDANG');
+
+    saveHistoryForRole('ADMIN', [ownerRes]);
+    saveHistoryForRole('KASIR', [kasirRes]);
+
+    const loadedAdmin = loadHistoryForRole('ADMIN');
+    const loadedKasir = loadHistoryForRole('KASIR');
+    const loadedGudang = loadHistoryForRole('GUDANG');
+
+    expect(loadedAdmin).toHaveLength(1);
+    expect(loadedAdmin[0]?.headline).toContain('Rp15.864.600');
+    expect(loadedKasir).toHaveLength(1);
+    expect(JSON.stringify(loadedKasir)).not.toContain('Rp15.864.600');
+    expect(loadedGudang).toHaveLength(0);
+
+    clearHistoryForRole('KASIR');
+    expect(loadHistoryForRole('KASIR')).toHaveLength(0);
+    expect(loadHistoryForRole('ADMIN')).toHaveLength(1);
+    clearHistoryForRole('ADMIN');
+  });
+
+  it('26. Hotfix BUG 3 (P1): paymentMix pada payload Gemini selalu cocok dengan periode yang diminta (MTD vs 30 hari)', async () => {
+    const seed = createSeedState(REF_DATE);
+    const mtdMix = computePaymentMixForRange(seed, '2026-12-01', REF_DATE);
+    const rolling30Mix = computePaymentMixForRange(seed, '2026-11-24', REF_DATE);
+
+    const mtdTotalCount = mtdMix.reduce((s, m) => s + m.count, 0);
+    const rolling30TotalCount = rolling30Mix.reduce((s, m) => s + m.count, 0);
+    expect(mtdTotalCount).not.toBe(rolling30TotalCount);
+
+    let capturedCtx: Record<string, unknown> = {};
+    await queryBiCopilot(seed, 'Bagaimana performa penjualan bulan ini?', 30, {
+      ...OWNER_OPTS,
+      proxyUrl: 'https://fake.local/api/bi-copilot',
+      fetchImpl: async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body)) as { context: Record<string, unknown> };
+        capturedCtx = parsed.context;
+        return new Response(
+          JSON.stringify({
+            provider: 'gemini',
+            model: 'gemini-test',
+            headline: 'Performa Bulan Ini',
+            summary: 'Omzet bulan ini (01 Des 2026 – 23 Des 2026): Rp7.202.500 (7 transaksi).',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+
+    expect(capturedCtx.paymentMix).toEqual(mtdMix);
+    expect(capturedCtx.paymentMix).not.toEqual(rolling30Mix);
+    expect((capturedCtx.requestedPeriod as Record<string, unknown>).paymentMix).toEqual(mtdMix);
+    expect((capturedCtx.requestedPeriod as Record<string, unknown>).transactionCount).toBe(mtdTotalCount);
   });
 });
