@@ -66,13 +66,16 @@ Screenshot aktual yang disematkan pada `docs/LAJUSTOK-AXIS-2026-SUMMARY.pdf`:
 - **AI Copilot Opsional:** Cloudflare Pages Function (`functions/api/bi-copilot.ts`, `temperature: 0`, `maxOutputTokens: 700`, `maxAttempts: 1`) + fallback deterministik `Analisis lokal`.
 - **Hosting:** Cloudflare Pages (`https://lajustok.pages.dev/`).
 
-| Pemeriksaan | Hasil Aktual |
+| Pemeriksaan | Hasil Aktual (CI GitHub Actions, Node.js 20) |
 | --- | --- |
-| TypeScript (`tsc --noEmit`) | **PASS (`0` error)** |
-| Vitest (baseline CI PR #10) | **PASS (`11/11` file, `156/156` test)** |
-| Vitest BI Copilot Matrix (`biCopilot150.test.ts`, lokal) | **PASS (`156/156` test)** |
-| Playwright E2E (`1440`, `1280`, `390` + cek `320px`) | **PASS (`18/18` test)** |
-| Responsive QA (6 viewport `1440`–`360px`) | **PASS (`0` overflow, `0` page/console error)** |
+| TypeScript (`tsc --noEmit`) | **PASS** |
+| Vitest (Unit & Integration) | **PASS (`15` test files, `340` tests)** |
+| Production Build (`vite build`) | **PASS** |
+| Playwright E2E (Chromium) | **PASS (`18/18` pada `3` viewport)** |
+
+- **CI PR #17 (`fix/bi-copilot-rbac-supplier-ux`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51547964278
+- **CI `main` (pasca-merge PR #17, `5f61f18`):** https://github.com/farhangunarso-prog/lajustok/actions/runs/51548327804
+- **Catatan Cakupan:** Unit/integration test (Vitest) terpisah dari Playwright E2E. Belum seluruh interaksi BI Copilot terbaru — termasuk indikator *loading* asinkron dan tombol `Coba lagi` saat request proxy gagal — tercakup otomatis oleh E2E.
 
 ---
 
