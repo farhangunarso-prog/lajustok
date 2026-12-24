@@ -237,9 +237,16 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
     setQuery('');
     setLoading(true);
     try {
+      const lastValidIntent =
+        lastResponse &&
+        lastResponse.intent !== 'greeting' &&
+        lastResponse.intent !== 'insufficient'
+          ? lastResponse.intent
+          : undefined;
       const response = await queryBiCopilot(state, trimmed, periodDays, {
         canViewFinancials: permissions.canViewFinancials,
         canViewCogs: permissions.canViewCogs,
+        ...(lastValidIntent ? { previousIntent: lastValidIntent } : {}),
       });
       setHistory((prev) => [...prev.slice(-(MAX_HISTORY_ITEMS - 1)), response]);
     } finally {

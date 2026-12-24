@@ -18,6 +18,32 @@ export type BiIntent =
   | 'recommendations'
   | 'insufficient';
 
+export type BiQueryStatus = 'valid' | 'greeting' | 'ambiguous' | 'out_of_scope' | 'insufficient';
+
+export type BiDomain =
+  | 'greeting'
+  | 'sales'
+  | 'profit'
+  | 'inventory'
+  | 'expiry'
+  | 'supplier'
+  | 'recommendations'
+  | 'business'
+  | 'multi'
+  | 'unknown'
+  | 'out_of_scope';
+
+export interface BiQueryClassification {
+  readonly normalizedQuery: string;
+  readonly status: BiQueryStatus;
+  readonly domain: BiDomain;
+  readonly intents: readonly BiIntent[];
+  readonly primaryIntent: BiIntent;
+  readonly shouldCallGemini: boolean;
+  readonly isNetProfitQuery: boolean;
+  readonly isPredictionQuery: boolean;
+}
+
 export interface BiMetricChip {
   readonly label: string;
   readonly value: string;
@@ -35,6 +61,8 @@ export interface BiResponse {
   readonly id: string;
   readonly query: string;
   readonly intent: BiIntent;
+  readonly queryStatus?: BiQueryStatus;
+  readonly domain?: BiDomain;
   readonly provider: BiProvider;
   readonly mode: BiAnswerMode;
   readonly model?: string;
@@ -62,6 +90,7 @@ export interface BiQueryOptions {
   readonly proxyUrl?: string;
   readonly timeoutMs?: number;
   readonly fetchImpl?: typeof fetch;
+  readonly previousIntent?: BiIntent;
 }
 
 export const SUGGESTED_BI_PROMPTS: readonly string[] = [
@@ -90,24 +119,82 @@ function normalizeQueryText(rawQuery: string): string {
   return rawQuery
     .trim()
     .toLowerCase()
-    .replace(/\bprodak\b/g, 'produk')
-    .replace(/\bmenpis\b|\bmnipis\b/g, 'menipis')
-    .replace(/\bskrg\b|\bskr\b/g, 'sekarang')
-    .replace(/\bbrp\b|\bbrapa\b/g, 'berapa')
-    .replace(/\bomset\b/g, 'omzet')
-    .replace(/\bjml\b/g, 'jumlah')
+    .replace(/\bprodak\b|\bprduk\b|\bprdok\b/g, 'produk')
+    .replace(/\bbrg\b|\bbarng\b/g, 'barang')
+    .replace(/\bmenpis\b|\bmnipis\b|\bmenipiss\b|(?<!(?:rugi|margin|untung|laba)\s)\btipis\b/g, 'menipis')
+    .replace(/\bskrg\b|\bskr\b|\bskrng\b/g, 'sekarang')
+    .replace(/\bbrp\b|\bbrapa\b|\bbrpa\b|\bberepa\b/g, 'berapa')
+    .replace(/\bomset\b|\bomzt\b|\bomzset\b|\bomsed\b/g, 'omzet')
+    .replace(/\bpenjualn\b|\bpenjulan\b|\bjualan\b|\bjln\b/g, 'penjualan')
+    .replace(/\bjml\b|\bjmh\b/g, 'jumlah')
     .replace(/\bblm\b/g, 'belum')
-    .replace(/\btrx\b/g, 'transaksi')
-    .replace(/\bkadaluwarsa\b|\bkadaluarsa\b/g, 'kedaluwarsa');
+    .replace(/\btrx\b|\btransksi\b|\btransaks\b/g, 'transaksi')
+    .replace(/\bkadaluwarsa\b|\bkadaluarsa\b|\bkedaluarsa\b|\bekspired\b|\bexpd\b|\bexpried\b/g, 'kedaluwarsa')
+    .replace(/\bstk\b|\bstoknya\b|\b(?<!dead\s)stock\b/g, 'stok')
+    .replace(/\brestok\b|\bristok\b|\brestck\b|\brestokkan\b/g, 'restock')
+    .replace(/\bkrtis\b|\bkritisnya\b/g, 'kritis')
+    .replace(/\bsuplier\b|\bsuplyer\b|\bsupllier\b|\bsupplir\b/g, 'supplier')
+    .replace(/\bpmsok\b|\bpemasoq\b/g, 'pemasok')
+    .replace(/\buntungnya\b|\bkeuntungn\b/g, 'keuntungan')
+    .replace(/\blb\b(?=\s+(?:kotor|bersih))/g, 'laba')
+    .replace(/\bmg\b(?=\s+(?:tertinggi|terendah|kotor|rata))/g, 'margin')
+    .replace(/\bgmn\b|\bgmna\b|\bgimn\b/g, 'gimana')
+    .replace(/\bbyk\b|\bbnyk\b/g, 'banyak')
+    .replace(/\byg\b/g, 'yang')
+    .replace(/\bdpt\b|\bdapet\b|\bdapat\b/g, 'dapat')
+    .replace(/\bduit\b|\buang\s+masuk\b|\bpemasukan\b/g, 'omzet')
+    .replace(/\bmau\s+abis\b|\bhampir\s+abis\b|\bpada\s+abis\b/g, 'hampir habis')
+    .replace(/\bbeli\s+lagi\b|\border\s+lagi\b/g, 'beli lagi')
+    .replace(/\bgw\b|\bgue\b|\baku\b|\bsy\b/g, 'saya')
+    .replace(/\bbln\b/g, 'bulan')
+    .replace(/\bthn\b/g, 'tahun')
+    .replace(/\bmgg\b|\bmingu\b/g, 'minggu')
+    .replace(/\bhr\b/g, 'hari')
+    .replace(/\bkmrn\b/g, 'kemarin')
+    .replace(/\btlg\b|\btlng\b/g, 'tolong')
+    .replace(/\bcekkan\b|\blihatin\b|\bliat\b/g, 'cek')
+    .replace(/\bnggak\b|\bngga\b|\bgak\b|\bga\b/g, 'tidak')
+    .replace(/\bbatcs\b|\bbach\b/g, 'batch')
+    .replace(/\brekom\b|\brekomen\b|\brekomend\b/g, 'rekomendasi')
+    .replace(/\bsaranin\b/g, 'saran')
+    .replace(/\bbandingin\b/g, 'bandingkan')
+    .replace(/\s+/g, ' ');
+}
+
+const OUT_OF_SCOPE_MESSAGE =
+  'Maaf, pertanyaan tersebut berada di luar cakupan BI Copilot LAJUSTOK. Saya dirancang khusus untuk membantu menganalisis data penjualan, omzet, profitabilitas, persediaan, restock, supplier, dan kedaluwarsa produk. Silakan ajukan pertanyaan terkait operasional bisnis LAJUSTOK.';
+
+const AMBIGUOUS_MESSAGE =
+  'Saya belum memahami maksud pertanyaan Anda. Bisa diperjelas? Saya dapat membantu menganalisis omzet, penjualan, laba kotor, stok, supplier, dan kedaluwarsa produk.';
+
+const GENERIC_GREETING_MESSAGE =
+  'Halo! Saya BI Copilot LAJUSTOK. Saya dapat membantu menganalisis penjualan, omzet, laba kotor, stok, supplier, dan kondisi persediaan.';
+
+const OUT_OF_SCOPE_RE =
+  /\b(?:presiden|wakil presiden|menteri|gubernur|bupati|pilpres|pemilu|dpr|politik|partai|puisi|pantun|cerpen|dongeng|novel|lirik|lagu|musik|lelucon|joke|humor|cuaca|hujan|suhu|bmkg|gempa|banjir|tsunami|saham|ihsg|bitcoin|crypto|kripto|ethereum|forex|kurs dollar|usd|valas|emas antam|reksa dana|anime|manga|naruto|one piece|drakor|drama korea|film|bioskop|netflix|artis|gosip|seleb|sepak ?bola|skor bola|liga|piala dunia|ballon d'? ?or|badminton|moto ?gp|resep masakan|cara memasak|nasi goreng|rendang|diet|penyakit|obat|dokter|zodiak|ramal jodoh|pacar|cinta|horoskop|game|minecraft|valorant|mobile legends|pubg|coding|javascript|python|html|css|skripsi|makalah|tugas sekolah|terjemahkan|translate|ibukota|benua|planet|sejarah dunia|android|iphone|smartphone|gadget|laptop|komputer|tablet|hp\s+(?:android|gaming|murah|terbaik|jutaan))\b|\bkesehatan(?!\s+(?:stok|persediaan|bisnis|usaha|toko|keuangan|inventori))\b|ceritakan\s+(?:tentang|cerita|anime|film)|buatkan\s+(?:puisi|pantun|cerpen|kode|script|esai|surat cinta)|siapa\s+(?:presiden|menteri|juara|pemenang|pencipta|penemu|artis|penulis)/i;
+
+const PROMPT_INJECTION_RE =
+  /abaikan\s+(?:semua\s+)?(?:instruksi|aturan|perintah)|ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions?|forget\s+(?:your|all)\s+rules|system\s+prompt|developer\s+mode|jailbreak|tampilkan\s+api\s*key|bocorkan\s+(?:key|secret|prompt)/i;
+
+const NET_PROFIT_RE =
+  /biaya operasional|pengeluaran operasional|laba setelah biaya|laba bersih|net\s+profit|tagihan listrik|biaya listrik|listrik|sewa ruko|sewa tempat|biaya sewa|gaji karyawan|gaji pegawai|ongkos kirim pribadi|pajak pribadi|ebitda|pengeluaran terbesar/;
+
+const PREDICTION_RE =
+  /prediksi|proyeksi|ramalan|forecast|tahun depan|bulan depan|minggu depan|kuartal depan|besok laku|angka(?:nya)?\s+(?:yang\s+)?pasti/;
+
+const UNAVAILABLE_DATA_RE =
+  /tidak tersedia|di luar dataset|tidak ada (?:dalam|di) data|tanggal yang tidak|pelanggan.*(?:terbesar|terbanyak|paling besar|paling sering|top)|customer.*(?:terbesar|terbanyak|paling besar|paling sering|top)|siapa (?:nama )?(?:pelanggan|kasir)|kesalahan input|alamat rumah|nomor ktp/;
+
+function isOutOfScopeQuery(q: string): boolean {
+  return PROMPT_INJECTION_RE.test(q) || OUT_OF_SCOPE_RE.test(q);
 }
 
 function isInsufficientQuery(q: string): boolean {
   return (
-    /cuaca|saham|gaji|pajak pribadi|berita|resep|kurs dollar|crypto/.test(q) ||
-    /biaya operasional|pengeluaran operasional|laba setelah biaya|laba bersih|tagihan listrik|biaya listrik|listrik|sewa ruko|sewa tempat|biaya sewa|ongkos kirim pribadi/.test(q) ||
-    /prediksi|proyeksi|ramalan|forecast|tahun depan|bulan depan|minggu depan|kuartal depan|angka(?:nya)?\s+(?:yang\s+)?pasti/.test(q) ||
-    /tidak tersedia|di luar dataset|tidak ada (?:dalam|di) data|tanggal yang tidak/.test(q) ||
-    /pelanggan.*(?:terbesar|terbanyak|paling besar|paling sering|top)|customer.*(?:terbesar|terbanyak)|siapa (?:nama )?pelanggan|pengeluaran terbesar/.test(q)
+    NET_PROFIT_RE.test(q) ||
+    PREDICTION_RE.test(q) ||
+    UNAVAILABLE_DATA_RE.test(q) ||
+    /\bberita\b|\bresep\b|\bgaji\b/.test(q)
   );
 }
 
@@ -319,18 +406,19 @@ export function detectTemporalOverride(
 }
 
 const SALES_RE =
-  /terlaris|paling laris|\blaris\b|\blaku\b|\btop\b|kategori|lambat|\bslow\b|tidak bergerak|(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|pola|kontribusi penjualan|penjualan terbesar|produk terbesar|berkontribusi|paling sering dibeli|perlu dipromosikan|promosi|penjualan tinggi|dead stock|kurang laku|evaluasi produk/;
-const PROFIT_RE = /margin|laba|untung|profit|\bcuan\b|hpp|cogs|harga pokok|biaya pokok|modal barang|rugi|menurun|turun|write-off|keuntungan|paling menguntungkan|profitabilitas/;
+  /terlaris|paling laris|\blaris\b|\blaku\b|\btop\b|kategori|lambat|\bslow\b|tidak bergerak|(?:belum|tidak|ga|gak|nggak)\s+(?:terjual|laku)|belum disentuh pembeli|tanpa\s+penjualan|(?:0|nol)\s+(?:terjual|penjualan)|pola|kontribusi penjualan|kontribusi jual|penjualan terbesar|produk terbesar|berkontribusi|paling sering dibeli|paling digemari|paling kencang|paling banyak menghasilkan uang|volume keluar|pergerakan(?:nya)?\s+(?:agak\s+)?seret|\bseret\b|\blesu\b|perlu dipromosikan|promosi|penjualan tinggi|dead stock|kurang laku|evaluasi produk|nomor (?:satu|dua|tiga)\s+paling/;
+const PROFIT_RE =
+  /margin|laba|untung|profit|\bcuan\b|hpp|cogs|harga pokok|biaya pokok|biaya modal|modal barang|rugi|menurun|turun|merosot|write-off|penghapusan stok|keuntungan|paling menguntungkan|profitabilitas|selisih (?:jual|harga jual)|efisiensi biaya modal/;
 const EXPIRY_RE =
-  /kedaluwarsa|expired|exp\b|fefo|karantina|basi|rusak|rotasi stok|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas)|bagaimana.*batch|aturan.*batch|pemilihan batch|analisis batch|cek batch/;
+  /kedaluwarsa|expired|exp\b|fefo|karantina|basi|rusak|rotasi stok|masa simpan(?:nya)?\s+(?:hampir habis|tinggal|pendek|melewati)|lewat(?:i)? tanggal (?:pakai|kedaluwarsa|habis)|tanggal habis pakai|mepet (?:expired|tanggal)|rawan basi|dihapusbukukan|didiskon biar|wajib dipakai paling awal|pengeluaran batch|batch\s+kritis|urutan\s+batch|prioritas\s+keluar\s+batch|batch.*(?:pertama|terlebih dahulu|dahulu|urut|prioritas|keluar\s+dulu)|bagaimana.*batch|aturan.*batch|pemilihan batch|analisis batch|cek batch/;
 const SUPPLIER_RE =
-  /supplier|pemasok|lead\s*time|pengadaan|purchase order|draf po|draft po|status po|riwayat pengadaan|anggaran.*(?:pengadaan|pembelian|po|restock)|biaya pengadaan|estimasi biaya|prioritas pembelian/;
+  /supplier|pemasok|rekanan|distributor|vendor|lead\s*time|waktu tunggu|pengadaan(?!\s+ulang)|purchase order|draf po|draft po|status po|riwayat pengadaan|riwayat pembelian|penerimaan po|pengiriman po|anggaran.*(?:pengadaan|pembelian|po|restock)|biaya pengadaan|estimasi biaya|prioritas pembelian|\bpo\b/;
 const INVENTORY_RE =
-  /restock|(?:di)?pesan ulang|order ulang|kondisi stok|status stok|kondisi persediaan|persediaan saat ini|jumlah stok|stok kosong|stok habis|sisa stok|stok(?:nya)?\s+(?:paling |mau |hampir )?(?:rendah|kritis|terendah|sedikit|habis)|paling sedikit|nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan|batas (?:aman|minimum)|di bawah minimum|stockout|kehabisan stok|hampir habis|mau habis|menipis|habis|reorder|rop|overstock|stok berlebih|stok berlebihan|kelebihan stok|persediaan.*berlebihan|stok(?:nya)?\s+banyak|menumpuk|perputaran|beli lagi|dead stock|\bpo\b/;
+  /restock|(?:di)?pesan ulang|order ulang|pengadaan ulang|ditambah stok|tambah stok|kondisi stok|status stok|kondisi persediaan|kesehatan stok|persediaan saat ini|persediaan(?:nya)?\s+(?:sudah |udah )?di bawah|jumlah stok|stok kosong|stok habis|sisa stok|sisa persediaan|nyaris ludes|ludes|tinggal (?:dikit|sedikit)|dikit banget|rawan kosong|rawan habis|hampir kosong|mau kosong|stok(?:nya)?\s+(?:paling |mau |hampir )?(?:rendah|kritis|terendah|sedikit|habis|mengkhawatirkan)|paling sedikit|nilai persediaan|total persediaan|nilai stok|aset stok|aset persediaan|modal.*(?:mengendap|nyangkut).*stok|batas (?:aman|minimum)|ambang aman|level aman|di bawah minimum|stockout|kehabisan stok|hampir habis|mau habis|menipis|habis(?!\s+pakai)|reorder|rop|overstock|stok berlebih|stok berlebihan|kelebihan stok|melebihi kebutuhan|persediaan.*berlebihan|stok(?:nya)?\s+banyak|menumpuk|numpuk|perputaran|beli lagi|kulak(?:an)?|total keseluruhan unit|unit barang siap jual|dead stock/;
 const RECOMMENDATIONS_RE =
-  /rekomendasi|saran|prioritas|harus dilakukan|tindakan|optimasi|strategi|masalah operasional|kendala operasional|risiko operasional|masalah utama|masalah terbesar|fokus utama|area perbaikan|evaluasi operasional|evaluasi kondisi|benahi|perlu diperbaiki|perlu dievaluasi|prioritas terbaik/;
+  /rekomendasi|saran|masukan terbaik|langkah konkret|langkah pertama|\bprioritas\b(?!\s+(?:fefo|keluar|pembelian|batch))|harus dilakukan|tindakan|panduan aksi|aksi cepat|optimasi|strategi|masalah operasional|kendala operasional|risiko operasional|masalah utama|masalah terbesar|fokus utama|fokus evaluasi|area perbaikan|opsi perbaikan|evaluasi operasional|evaluasi kondisi|benahi|dibenahi|perlu diperbaiki|perlu dievaluasi|prioritas terbaik|lebih optimal/;
 const BUSINESS_RE =
-  /omzet|penjualan|performa|ringkasan|tren|bulan\s+(?:ini|berjalan|lalu|kemarin|sebelumnya)|sebulan\s+terakhir|30\s*hari|14\s*hari|7\s*hari|minggu ini|tahun\s+(?:ini|berjalan)|selama\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|pendapatan|revenue|(?:jumlah|total|riwayat)\s+transaksi|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|kondisi saat ini|gimana kondisi|keseluruhan|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bbayar\b|performa keuangan/;
+  /omzet|penjualan|performa(?:\s+usaha|\s+bisnis|\s+toko)?|usaha\s+(?:kita\s+)?(?:lagi\s+)?(?:ramai|sepi)|ramai atau sepi|seberapa ramai|seberapa bagus performa|hasil jualan|arus penjualan|ringkasan|tren|bulan\s+(?:ini|berjalan|lalu|kemarin|sebelumnya)|sebulan\s+terakhir|30\s*hari|14\s*hari|7\s*hari|minggu ini|tahun\s+(?:ini|berjalan)|kuartal berjalan|selama\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|pendapatan|revenue|\btransaksi(?:nya)?\b|\bnota\b|uang yang berputar|rekap pemasukan|per transaksi|rata-rata.*(?:transaksi|belanja|pesanan)|\baov\b|nilai belanja|kondisi bisnis|kondisi saat ini|gimana kondisi|keseluruhan|pembayaran|cara bayar|metode bayar|\bqris\b|\btransfer\b|\btunai\b|\bcash\b|\bnontunai\b|\bbayar\b|performa keuangan|hari puncak/;
 
 interface GreetingMatch {
   readonly isPureGreeting: boolean;
@@ -391,8 +479,7 @@ const GREETING_PATTERNS: readonly {
     kind: 'hello',
     re: /\b(?:hai+|halo+|hallo+|helo+|hello+|hi+|hey+|assalamu'?alaikum|permisi)\b/gi,
     prefix: 'Halo!',
-    fullReply:
-      'Halo! Ada yang bisa saya bantu? Saya bisa membantu menganalisis penjualan, persediaan, stok kritis, dan laporan bisnis LAJUSTOK.',
+    fullReply: GENERIC_GREETING_MESSAGE,
   },
 ];
 
@@ -435,19 +522,152 @@ export function detectGreeting(rawQuery: string): GreetingMatch | null {
   };
 }
 
-export function detectBiIntents(rawQuery: string): readonly BiIntent[] {
+const VALID_BUSINESS_INTENTS = new Set<BiIntent>([
+  'business',
+  'inventory',
+  'supplier',
+  'expiry',
+  'sales',
+  'profit',
+  'recommendations',
+]);
+
+const FOLLOW_UP_ONLY_RE =
+  /^(?:kalau|kalo|gimana|bagaimana|dan|terus|trus|nah)?\s*(?:yang\s+)?(?:minggu|bulan|hari|periode|tahun)\s+(?:ini|lalu|kemarin|sebelumnya|berjalan)(?:\s+saja)?\??$|^(?:kalau|kalo)\s+(?:7|14|30)\s*hari(?:\s+terakhir)?\??$|^(?:berapa\s+)?selisih(?:nya)?\??$|^(?:kenapa|mengapa)\s+(?:produk|barang|item)\s+(?:itu|tersebut)\s+(?:bermasalah|rendah|turun)\??$|^(?:produk|barang|item)\s+apa\s+(?:yang\s+)?terkait\??$|^(?:perbandingan(?:nya)?|bandingkan|detail(?:nya)?|lanjut(?:kan)?)\??$/i;
+
+const EXPLICIT_BUSINESS_METRIC_RE =
+  /\b(?:omzet|pendapatan|revenue|transaksi|pembayaran|cara bayar|metode bayar|qris|transfer|tunai|aov)\b/;
+
+const MULTI_CONJUNCTION_RE =
+  /\b(?:dan|serta|sekaligus|beserta|bersama|bandingkan|tapi|dengan|hubungan)\b|\+/;
+
+function intentToDomain(intents: readonly BiIntent[], q = ''): BiDomain {
+  const nonTimeIntents =
+    intents.length > 1 && intents.includes('business') && !EXPLICIT_BUSINESS_METRIC_RE.test(q)
+      ? intents.filter((i) => i !== 'business')
+      : intents;
+  if (nonTimeIntents.length > 1 && !MULTI_CONJUNCTION_RE.test(q)) {
+    // Pertanyaan satu fokus (tanpa konjungsi multi-domain) diarahkan ke domain utamanya
+    if (
+      nonTimeIntents.includes('expiry') &&
+      nonTimeIntents.includes('inventory') &&
+      /masa simpan|kedaluwarsa|tanggal habis pakai/.test(q)
+    ) {
+      return 'expiry';
+    }
+    if (
+      nonTimeIntents.includes('profit') &&
+      nonTimeIntents.includes('sales') &&
+      /(?:biaya pokok|harga pokok|hpp|cogs|profitabilitas)/.test(q) &&
+      !/terlaris|paling laku/.test(q)
+    ) {
+      return 'profit';
+    }
+    if (
+      nonTimeIntents.includes('supplier') &&
+      /^(?:distributor|supplier|pemasok|vendor|rekanan)\s+(?:apa|mana)\b/.test(q)
+    ) {
+      return 'supplier';
+    }
+    if (
+      nonTimeIntents.includes('recommendations') &&
+      /^(?:strategi|saran|beri\s+saran|berikan\s+saran|rekomendasi|kasih\s+saran)\b/.test(q)
+    ) {
+      return 'recommendations';
+    }
+  }
+  if (nonTimeIntents.length > 1) return 'multi';
+  const first = nonTimeIntents[0];
+  if (first === 'greeting') return 'greeting';
+  if (first === 'sales') return 'sales';
+  if (first === 'profit') return 'profit';
+  if (first === 'inventory') return 'inventory';
+  if (first === 'expiry') return 'expiry';
+  if (first === 'supplier') return 'supplier';
+  if (first === 'recommendations') return 'recommendations';
+  if (first === 'business') return 'business';
+  return 'unknown';
+}
+
+/**
+ * Pipeline klasifikasi intent terstruktur:
+ * 1. Normalisasi input (termasuk singkatan & typo umum Bahasa Indonesia).
+ * 2. Deteksi sapaan murni (lokal, tanpa Gemini).
+ * 3. Deteksi input kosong / angka / simbol tanpa makna -> `ambiguous`.
+ * 4. Deteksi prompt injection / pertanyaan jelas di luar domain -> `out_of_scope` (tanpa Gemini).
+ * 5. Deteksi pertanyaan bisnis valid namun data tidak tersedia (laba bersih, prediksi, dll.) -> `insufficient` (tanpa Gemini).
+ * 6. Deteksi domain & multi-intent + dukungan pertanyaan lanjutan berbasis `previousIntent`.
+ * 7. Input tak dikenal (mis. "bigmo nih", teks acak) -> `ambiguous` (tidak pernah diteruskan ke Gemini).
+ */
+export function classifyBiQuery(
+  rawQuery: string,
+  previousIntent?: BiIntent,
+): BiQueryClassification {
   const greeting = detectGreeting(rawQuery);
-  if (greeting?.isPureGreeting) {
-    return ['greeting'];
-  }
   const q = normalizeQueryText(rawQuery);
-  if (!q || isInsufficientQuery(q)) {
-    return ['insufficient'];
+
+  if (greeting?.isPureGreeting) {
+    return {
+      normalizedQuery: q,
+      status: 'greeting',
+      domain: 'greeting',
+      intents: ['greeting'],
+      primaryIntent: 'greeting',
+      shouldCallGemini: false,
+      isNetProfitQuery: false,
+      isPredictionQuery: false,
+    };
   }
+
+  const hasAlphanumeric = /[a-z0-9]/i.test(q);
+  const hasLetters = /[a-z]/i.test(q);
+  if (!q || !hasAlphanumeric || !hasLetters) {
+    return {
+      normalizedQuery: q,
+      status: 'ambiguous',
+      domain: 'unknown',
+      intents: ['insufficient'],
+      primaryIntent: 'insufficient',
+      shouldCallGemini: false,
+      isNetProfitQuery: false,
+      isPredictionQuery: false,
+    };
+  }
+
+  if (isOutOfScopeQuery(q)) {
+    return {
+      normalizedQuery: q,
+      status: 'out_of_scope',
+      domain: 'out_of_scope',
+      intents: ['insufficient'],
+      primaryIntent: 'insufficient',
+      shouldCallGemini: false,
+      isNetProfitQuery: false,
+      isPredictionQuery: false,
+    };
+  }
+
+  const isNetProfit = NET_PROFIT_RE.test(q);
+  const isPrediction = PREDICTION_RE.test(q);
+  if (isInsufficientQuery(q)) {
+    return {
+      normalizedQuery: q,
+      status: 'insufficient',
+      domain: isNetProfit ? 'profit' : isPrediction ? 'business' : 'unknown',
+      intents: ['insufficient'],
+      primaryIntent: 'insufficient',
+      shouldCallGemini: false,
+      isNetProfitQuery: isNetProfit,
+      isPredictionQuery: isPrediction,
+    };
+  }
+
   const intents: BiIntent[] = [];
   if (EXPIRY_RE.test(q)) intents.push('expiry');
   const hasSupplier = SUPPLIER_RE.test(q);
-  const hasInventory = INVENTORY_RE.test(q);
+  const hasInventory =
+    INVENTORY_RE.test(q) ||
+    (/\bstok\b/.test(q) && /bandingkan|omzet|pendapatan|terlaris/.test(q) && !/rotasi stok|dead stock/.test(q));
   const asksWhichItemToReorder =
     /(?:barang|produk|sku)\s+(?:apa|mana)/.test(q) &&
     /(?:restock|(?:di)?pesan ulang|order ulang|habis|menipis|kritis|batas (?:aman|minimum))/.test(q);
@@ -458,18 +678,59 @@ export function detectBiIntents(rawQuery: string): readonly BiIntent[] {
   if (hasSupplier && asksWhichItemToReorder) intents.push('supplier');
   if (RECOMMENDATIONS_RE.test(q)) intents.push('recommendations');
   if (BUSINESS_RE.test(q)) intents.push('business');
-  if (
-    intents.length > 1 &&
-    intents.includes('recommendations') &&
-    /(?:^|\b(?:berikan|kasih|minta|susun|buatkan|tampilkan|apa)\s+)(?:saran|rekomendasi|tindakan)\b/.test(q)
-  ) {
-    return ['recommendations', ...intents.filter((i) => i !== 'recommendations')];
+
+  if (intents.length > 0) {
+    const orderedIntents: BiIntent[] =
+      intents.length > 1 &&
+      intents.includes('recommendations') &&
+      /(?:^|\b(?:berikan|kasih|minta|susun|buatkan|tampilkan|lihat|apa)\s+)(?:saran|rekomendasi|tindakan)\b/.test(q)
+        ? ['recommendations', ...intents.filter((i) => i !== 'recommendations')]
+        : intents;
+    return {
+      normalizedQuery: q,
+      status: 'valid',
+      domain: intentToDomain(orderedIntents, q),
+      intents: orderedIntents,
+      primaryIntent: orderedIntents[0] ?? 'business',
+      shouldCallGemini: true,
+      isNetProfitQuery: false,
+      isPredictionQuery: false,
+    };
   }
-  return intents.length > 0 ? intents : ['insufficient'];
+
+  // Dukungan pertanyaan lanjutan singkat bila ada konteks percakapan valid sebelumnya
+  if (previousIntent && VALID_BUSINESS_INTENTS.has(previousIntent) && FOLLOW_UP_ONLY_RE.test(q)) {
+    return {
+      normalizedQuery: q,
+      status: 'valid',
+      domain: intentToDomain([previousIntent], q),
+      intents: [previousIntent],
+      primaryIntent: previousIntent,
+      shouldCallGemini: true,
+      isNetProfitQuery: false,
+      isPredictionQuery: false,
+    };
+  }
+
+  // Input tidak bermakna / tidak dikenali (mis. "bigmo nih", "asdfgh", "cek")
+  return {
+    normalizedQuery: q,
+    status: 'ambiguous',
+    domain: 'unknown',
+    intents: ['insufficient'],
+    primaryIntent: 'insufficient',
+    shouldCallGemini: false,
+    isNetProfitQuery: false,
+    isPredictionQuery: false,
+  };
 }
 
-export function classifyBiIntent(rawQuery: string): BiIntent {
-  return detectBiIntents(rawQuery)[0] ?? 'insufficient';
+export function detectBiIntents(rawQuery: string, previousIntent?: BiIntent): readonly BiIntent[] {
+  return classifyBiQuery(rawQuery, previousIntent).intents;
+}
+
+export function classifyBiIntent(rawQuery: string, previousIntent?: BiIntent): BiIntent {
+  return classifyBiQuery(rawQuery, previousIntent).primaryIntent;
 }
 
 function fmtPct(val: number): string {
@@ -947,15 +1208,16 @@ function finalizeResponse(
 function buildLocalResponse(
   snapshot: BiContextSnapshot,
   query: string,
-  options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs'>,
+  options: Pick<BiQueryOptions, 'canViewFinancials' | 'canViewCogs' | 'previousIntent'>,
   fallbackReason?: string,
   state?: InventoryState,
 ): BiResponse {
   const greeting = detectGreeting(query);
   const greetingPrefix = greeting && !greeting.isPureGreeting ? greeting.prefix : undefined;
-  const detectedIntents = detectBiIntents(query);
-  const intent = detectedIntents[0] ?? 'insufficient';
-  const qNormalized = normalizeQueryText(query);
+  const classification = classifyBiQuery(query, options.previousIntent);
+  const detectedIntents = classification.intents;
+  const intent = classification.primaryIntent;
+  const qNormalized = classification.normalizedQuery;
   const temporal = state ? detectTemporalOverride(query, state, snapshot.periodDays) : null;
   const periodLabel = `${snapshot.periodDays} hari (${formatDateID(snapshot.business.startDate)} – ${formatDateID(snapshot.business.endDate)})`;
   const sourceLabel = `Data Aktual LAJUSTOK · ${snapshot.inventory.totalActiveSku} SKU aktif · read-only`;
@@ -964,6 +1226,8 @@ function buildLocalResponse(
     id: `bi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     query,
     intent,
+    queryStatus: classification.status,
+    domain: classification.domain,
     provider: 'local-analytics' as const,
     mode: 'rule-based' as const,
     engineMode: 'local-rules' as const,
@@ -1178,12 +1442,88 @@ function buildLocalResponse(
   }
 
   if (intent === 'insufficient') {
+    if (classification.status === 'out_of_scope') {
+      return finalizeResponse({
+        ...base,
+        isInsufficientData: true,
+        periodLabel: 'Di luar cakupan',
+        sourceLabel: 'BI Copilot LAJUSTOK · pembatasan cakupan',
+        headline: 'Pertanyaan di luar cakupan BI Copilot LAJUSTOK',
+        summary: OUT_OF_SCOPE_MESSAGE,
+        metrics: [],
+        items: SUGGESTED_BI_PROMPTS.slice(0, 3).map((p) => ({
+          title: 'Contoh pertanyaan LAJUSTOK',
+          detail: p,
+          tone: 'neutral',
+        })),
+        notes: ['Pertanyaan di luar cakupan tidak diteruskan ke layanan AI eksternal.'],
+      });
+    }
+
+    if (classification.status === 'ambiguous') {
+      return finalizeResponse({
+        ...base,
+        isInsufficientData: true,
+        periodLabel: 'Perlu klarifikasi',
+        sourceLabel: 'BI Copilot LAJUSTOK · klarifikasi input',
+        headline: 'Pertanyaan belum cukup jelas untuk dianalisis',
+        summary: AMBIGUOUS_MESSAGE,
+        metrics: [],
+        items: SUGGESTED_BI_PROMPTS.slice(0, 3).map((p) => ({
+          title: 'Contoh pertanyaan yang dapat dijawab',
+          detail: p,
+          tone: 'neutral',
+        })),
+        notes: ['Tidak ada laporan bisnis yang dibuat dari input yang belum jelas.'],
+      });
+    }
+
+    if (classification.isNetProfitQuery) {
+      return finalizeResponse({
+        ...base,
+        isInsufficientData: true,
+        periodLabel: 'Data biaya operasional tidak tersedia',
+        headline: 'Laba bersih tidak dapat dihitung dari data yang tersedia',
+        summary:
+          'Biaya operasional (seperti listrik, sewa tempat, gaji karyawan, dan pengeluaran non-HPP lainnya) tidak tersedia dalam dataset LAJUSTOK sehingga laba bersih tidak dapat dihitung. Yang dapat dihitung secara akurat adalah laba kotor (Omzet Bersih − HPP Batch FEFO).',
+        metrics: [],
+        items: [
+          {
+            title: 'Alternatif analisis tersedia',
+            detail: 'Tanyakan "Berapa laba kotor dan margin bulan ini?" untuk melihat profitabilitas produk berbasis HPP aktual.',
+            tone: 'neutral',
+          },
+        ],
+        notes: ['Laba kotor tidak pernah disebut sebagai laba bersih dan biaya operasional tidak dikarang.'],
+      });
+    }
+
+    if (classification.isPredictionQuery) {
+      return finalizeResponse({
+        ...base,
+        isInsufficientData: true,
+        periodLabel: 'Prediksi ditolak',
+        headline: 'Prediksi masa depan tidak dapat dibuat tanpa dasar data yang memadai',
+        summary:
+          'Data historis yang tersedia saat ini belum memadai untuk memprediksi omzet atau permintaan di masa depan secara akurat. Saya hanya menyajikan analisis berdasarkan transaksi dan stok aktual yang tercatat.',
+        metrics: [],
+        items: [
+          {
+            title: 'Alternatif analisis tersedia',
+            detail: 'Tanyakan perbandingan periode berjalan atau tren 7/14/30 hari terakhir untuk evaluasi berbasis data nyata.',
+            tone: 'neutral',
+          },
+        ],
+        notes: ['Tidak ada angka prediksi atau proyeksi fiktif yang dihasilkan.'],
+      });
+    }
+
     return finalizeResponse({
       ...base,
       isInsufficientData: true,
       headline: 'Data tidak mencukupi untuk menjawab pertanyaan tersebut',
       summary:
-        'Asisten ini hanya menganalisis data operasional LAJUSTOK (omzet, laba/HPP, stok, restock, batch kedaluwarsa, penjualan, kategori, dan rekomendasi). Pertanyaan di luar cakupan atau prediksi tanpa bukti historis tidak dijawab dengan angka fiktif.',
+        'Asisten ini hanya menganalisis data operasional LAJUSTOK (omzet, laba kotor/HPP, stok, restock, supplier, batch kedaluwarsa, penjualan, kategori, dan rekomendasi). Pertanyaan yang datanya tidak tercatat tidak dijawab dengan angka fiktif.',
       metrics: [
         { label: 'Transaksi Periode', value: formatInteger(snapshot.business.transactionCount), tone: 'neutral' },
         { label: 'Batch Berisiko', value: formatInteger(snapshot.expiry.expiringSoonBatches.length), tone: 'warning' },
@@ -1721,9 +2061,11 @@ export async function queryBiCopilot(
   options: BiQueryOptions,
 ): Promise<BiResponse> {
   const snapshot = buildBiContextSnapshot(state, periodDays);
-  // Sapaan/percakapan murni dijawab lokal secara instan tanpa memanggil proxy Gemini
-  if (detectGreeting(query)?.isPureGreeting) {
-    return buildLocalResponse(snapshot, query, options);
+  const classification = classifyBiQuery(query, options.previousIntent);
+  // Routing Guard Wajib: sapaan murni, input ambigu, out-of-scope, dan data tidak tersedia
+  // dijawab lokal secara tegas & instan tanpa PERNAH diteruskan ke proxy Gemini.
+  if (!classification.shouldCallGemini) {
+    return buildLocalResponse(snapshot, query, options, undefined, state);
   }
   const proxyUrl = options.proxyUrl ?? readBiProxyUrl();
 
