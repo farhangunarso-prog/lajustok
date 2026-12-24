@@ -4,7 +4,7 @@ import { useInventory } from '../../state/InventoryContext.tsx';
 import { useNav } from '../../state/NavContext.tsx';
 import { useRole } from '../../state/RoleContext.tsx';
 import type { PurchaseOrder } from '../../types/inventory.ts';
-import { formatDateID, formatDualUnit, formatInteger, formatRupiah } from '../../utils/format.ts';
+import { formatDateID, formatDualUnit, formatInteger, formatRupiah, normalizeToIsoDate } from '../../utils/format.ts';
 import { receivePO } from '../../utils/inventoryEngine.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -31,6 +31,22 @@ interface FormState {
   batchCode: string;
   expiryDate: string;
   notes: string;
+}
+
+const ERROR_FIELD_MAP: Record<keyof FormState, string> = {
+  supplierId: 'supplierId',
+  productId: 'productId',
+  unitName: 'unitName',
+  qty: 'qty',
+  unitCost: 'unitCostBase',
+  batchCode: 'batchCode',
+  expiryDate: 'expiryDate',
+  notes: 'notes',
+};
+
+function parseIntegerInput(raw: string): number {
+  const trimmed = raw.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
 export function StockIn() {
@@ -80,12 +96,28 @@ export function StockIn() {
         ? 1
         : (product.secondaryUnits.find((unit) => unit.unitName === form.unitName)?.factorToBase ?? 0)
       : 0;
-  const qtyNumber = /^\d+$/.test(form.qty) ? Number(form.qty) : 0;
-  const costNumber = /^\d+$/.test(form.unitCost) ? Number(form.unitCost) : 0;
+  const parsedQty = parseIntegerInput(form.qty);
+  const parsedCost = parseIntegerInput(form.unitCost);
+  const qtyNumber = Number.isInteger(parsedQty) ? parsedQty : 0;
+  const costNumber = Number.isInteger(parsedCost) ? parsedCost : 0;
   const baseQtyPreview = qtyNumber * factor;
 
   function patch(change: Partial<FormState>) {
     setForm((current) => ({ ...current, ...change }));
+    const keysToClear = Object.keys(change).map((k) => ERROR_FIELD_MAP[k as keyof FormState]);
+    if (keysToClear.length > 0) {
+      setErrors((current) => {
+        let changed = false;
+        const next = { ...current };
+        for (const errorKey of keysToClear) {
+          if (errorKey in next) {
+            delete next[errorKey];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    }
   }
 
   function selectProduct(productId: string) {
@@ -100,15 +132,16 @@ export function StockIn() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const normalizedExpiry = normalizeToIsoDate(form.expiryDate) ?? form.expiryDate;
     const result = run((current) =>
       receivePO(current, {
         supplierId: form.supplierId,
         productId: form.productId,
         unitName: form.unitName,
-        qty: /^\d+$/.test(form.qty) ? Number(form.qty) : Number.NaN,
-        unitCostBase: /^\d+$/.test(form.unitCost) ? Number(form.unitCost) : Number.NaN,
-        batchCode: form.batchCode,
-        expiryDate: form.expiryDate,
+        qty: parseIntegerInput(form.qty),
+        unitCostBase: parseIntegerInput(form.unitCost),
+        batchCode: form.batchCode.trim(),
+        expiryDate: normalizedExpiry,
         timestamp: new Date().toISOString(),
         actorRole: permissions.label,
         actorName: permissions.actorName,
@@ -135,8 +168,17 @@ export function StockIn() {
   const history = useMemo(() => state.purchaseOrders.toReversed().slice(0, 50), [state.purchaseOrders]);
 
   const columns: readonly Column<PurchaseOrder>[] = [
-    { key: 'po', header: 'No. PO', cardRole: 'title', render: (po) => <span className="font-semibold text-ink">{po.poNumber}</span> },
-    { key: 'date', header: 'Tanggal', render: (po) => formatDateID(po.businessDate) },
+    {
+      key: 'po',
+      header: 'No. PO',
+      cardRole: 'title',
+      render: (po) => <span className="whitespace-nowrap font-semibold text-ink">{po.poNumber}</span>,
+    },
+    {
+      key: 'date',
+      header: 'Tanggal',
+      render: (po) => <span className="whitespace-nowrap">{formatDateID(po.businessDate)}</span>,
+    },
     { key: 'supplier', header: 'Supplier', render: (po) => supplierById.get(po.supplierId)?.name ?? po.supplierId },
     {
       key: 'item',
@@ -144,7 +186,7 @@ export function StockIn() {
       render: (po) => {
         const item = po.items[0];
         return item ? (
-          <span>
+          <span className="block min-w-36">
             <span className="font-medium text-ink">{item.productName}</span>
             <span className="block text-xs text-[#5B5B73]">
               {item.batchCode} · exp {formatDateID(item.expiryDate)}
@@ -162,10 +204,15 @@ export function StockIn() {
       render: (po) => {
         const item = po.items[0];
         const p = item ? productById.get(item.productId) : undefined;
-        return item && p ? formatDualUnit(item.baseQty, p) : '-';
+        return item && p ? <span className="whitespace-nowrap">{formatDualUnit(item.baseQty, p)}</span> : '-';
       },
     },
-    { key: 'total', header: 'Total', align: 'right', render: (po) => <span className="font-bold text-ink">{formatRupiah(po.totalCost)}</span> },
+    {
+      key: 'total',
+      header: 'Total',
+      align: 'right',
+      render: (po) => <span className="whitespace-nowrap font-bold text-ink">{formatRupiah(po.totalCost)}</span>,
+    },
   ];
 
   return (
@@ -191,7 +238,7 @@ export function StockIn() {
         </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,29rem)_minmax(0,1fr)]">
         <Card aria-labelledby="po-form-title" className="self-start">
           <h2 id="po-form-title" className="mb-3.5 text-base font-bold text-ink">
             Terima Barang (PO)
@@ -215,6 +262,12 @@ export function StockIn() {
               required
               value={form.productId}
               error={errors.productId}
+              title={product ? `${product.sku} — ${product.name}` : undefined}
+              hint={
+                product
+                  ? `${product.name}${factor > 1 ? ` · 1 ${form.unitName} = ${formatInteger(factor)} ${product.baseUnit}` : ''}`
+                  : undefined
+              }
               onChange={(event) => selectProduct(event.target.value)}
             >
               <option value="">Pilih produk…</option>
@@ -340,28 +393,28 @@ export function StockIn() {
               })}
             </ul>
           </Card>
-
-          <section aria-labelledby="po-history-title" className="min-w-0">
-            <h2 id="po-history-title" className="mb-3 text-base font-bold text-ink">
-              Riwayat Stok Masuk
-            </h2>
-            {history.length === 0 ? (
-              <EmptyState
-                icon={PackagePlus}
-                title="Belum ada stok masuk"
-                description="Isi formulir di samping untuk mencatat penerimaan barang pertama."
-              />
-            ) : (
-              <ResponsiveTable
-                caption="Riwayat penerimaan PO"
-                columns={columns}
-                rows={history}
-                rowKey={(po) => po.id}
-              />
-            )}
-          </section>
         </div>
       </div>
+
+      <section aria-labelledby="po-history-title" className="min-w-0">
+        <h2 id="po-history-title" className="mb-3 text-base font-bold text-ink">
+          Riwayat Stok Masuk
+        </h2>
+        {history.length === 0 ? (
+          <EmptyState
+            icon={PackagePlus}
+            title="Belum ada stok masuk"
+            description="Isi formulir di atas untuk mencatat penerimaan barang pertama."
+          />
+        ) : (
+          <ResponsiveTable
+            caption="Riwayat penerimaan PO"
+            columns={columns}
+            rows={history}
+            rowKey={(po) => po.id}
+          />
+        )}
+      </section>
 
       {draftPoOpen ? (
         <Suspense fallback={null}>

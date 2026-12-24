@@ -578,3 +578,126 @@ describe('inventoryEngine — Ketahanan Input & Analitik', () => {
     expect(okSup.nextState.suppliers.length).toBe(seed.suppliers.length + 1);
   });
 });
+
+describe('inventoryEngine — Regresi Validasi Stok Masuk / PO', () => {
+  it('menerima productId valid, harga 108000, batch po-2026, tanggal 25/12/2026, serta menghitung 12 Box = 120 Pack dan total Rp12.960.000', () => {
+    const state = makeSeed();
+    const res = receivePO(state, {
+      supplierId: 'sup-sirup',
+      productId: 'prod-cok-001',
+      unitName: 'Box',
+      qty: 12,
+      unitCostBase: 108_000,
+      batchCode: '  po-2026  ',
+      expiryDate: '25/12/2026',
+    });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.record.purchaseOrder.items[0]?.productId).toBe('prod-cok-001');
+    expect(res.record.purchaseOrder.items[0]?.unitFactor).toBe(10);
+    expect(res.record.purchaseOrder.items[0]?.baseQty).toBe(120);
+    expect(res.record.batch.initialBaseQty).toBe(120);
+    expect(res.record.batch.remainingBaseQty).toBe(120);
+    expect(res.record.batch.unitCost).toBe(108_000);
+    expect(res.record.purchaseOrder.totalCost).toBe(12_960_000);
+    expect(res.record.batch.batchCode).toBe('po-2026');
+    expect(res.record.batch.expiryDate).toBe('2026-12-25');
+    expect(res.record.purchaseOrder.items[0]?.expiryDate).toBe('2026-12-25');
+  });
+
+  it('menolak productId yang tidak ditemukan', () => {
+    const state = makeSeed();
+    const res = receivePO(state, {
+      supplierId: 'sup-sirup',
+      productId: 'prod-tidak-ada',
+      unitName: 'Box',
+      qty: 12,
+      unitCostBase: 108_000,
+      batchCode: 'po-2026',
+      expiryDate: '25/12/2026',
+    });
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.some((e) => e.field === 'productId' && e.code === 'PRODUCT_NOT_FOUND')).toBe(true);
+  });
+
+  it.each([
+    ['kosong/NaN', Number.NaN],
+    ['nol', 0],
+    ['negatif', -108_000],
+    ['bukan integer/string', 'abc' as unknown as number],
+  ])('menolak harga beli satuan dasar tidak valid (%s)', (_label, badCost) => {
+    const state = makeSeed();
+    const res = receivePO(state, {
+      supplierId: 'sup-sirup',
+      productId: 'prod-cok-001',
+      unitName: 'Box',
+      qty: 12,
+      unitCostBase: badCost,
+      batchCode: 'po-2026',
+      expiryDate: '25/12/2026',
+    });
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.some((e) => e.field === 'unitCostBase' && e.code === 'INVALID_UNIT_COST')).toBe(true);
+  });
+
+  it.each(['', '   '])('menolak kode batch kosong (%j)', (badBatch) => {
+    const state = makeSeed();
+    const res = receivePO(state, {
+      supplierId: 'sup-sirup',
+      productId: 'prod-cok-001',
+      unitName: 'Box',
+      qty: 12,
+      unitCostBase: 108_000,
+      batchCode: badBatch,
+      expiryDate: '25/12/2026',
+    });
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.some((e) => e.field === 'batchCode' && e.code === 'EMPTY_BATCH_CODE')).toBe(true);
+  });
+
+  it.each(['31/02/2026', '2026-02-31', '99/99/2026', ''])('menolak tanggal kedaluwarsa tidak valid (%j)', (badDate) => {
+    const state = makeSeed();
+    const res = receivePO(state, {
+      supplierId: 'sup-sirup',
+      productId: 'prod-cok-001',
+      unitName: 'Box',
+      qty: 12,
+      unitCostBase: 108_000,
+      batchCode: 'po-2026',
+      expiryDate: badDate,
+    });
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.some((e) => e.field === 'expiryDate' && e.code === 'INVALID_EXPIRY_DATE')).toBe(true);
+  });
+
+  it('menampilkan error INVALID_QTY walaupun produk belum dipilih saat jumlah kosong/0/negatif', () => {
+    const state = makeSeed();
+    const res = receivePO(state, {
+      supplierId: 'sup-sirup',
+      productId: '',
+      unitName: '',
+      qty: Number.NaN,
+      unitCostBase: Number.NaN,
+      batchCode: '',
+      expiryDate: '',
+    });
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.some((e) => e.field === 'productId' && e.code === 'PRODUCT_NOT_FOUND')).toBe(true);
+    expect(res.errors.some((e) => e.field === 'qty' && e.code === 'INVALID_QTY')).toBe(true);
+    expect(res.errors.some((e) => e.field === 'unitCostBase' && e.code === 'INVALID_UNIT_COST')).toBe(true);
+    expect(res.errors.some((e) => e.field === 'batchCode' && e.code === 'EMPTY_BATCH_CODE')).toBe(true);
+    expect(res.errors.some((e) => e.field === 'expiryDate' && e.code === 'INVALID_EXPIRY_DATE')).toBe(true);
+  });
+});

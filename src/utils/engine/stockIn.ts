@@ -7,7 +7,7 @@ import type {
   ReceivePOInput,
   ValidationError,
 } from '../../types/inventory.ts';
-import { isValidIsoDate } from '../format.ts';
+import { normalizeToIsoDate } from '../format.ts';
 import {
   convertToBaseQty,
   createUniqueDocCode,
@@ -22,7 +22,9 @@ export function receivePO(
   input: ReceivePOInput,
 ): EngineResult<{ readonly purchaseOrder: PurchaseOrder; readonly batch: Batch }> {
   const errors: ValidationError[] = [];
-  const businessDate = input.businessDate ?? state.referenceDate;
+  const rawBusinessDate = input.businessDate ?? state.referenceDate;
+  const businessDate = normalizeToIsoDate(rawBusinessDate);
+  const expiryDate = normalizeToIsoDate(input.expiryDate);
 
   const supplier = state.suppliers.find((s) => s.id === input.supplierId);
   if (!supplier) {
@@ -59,7 +61,7 @@ export function receivePO(
     });
   }
 
-  if (!isValidIsoDate(businessDate)) {
+  if (!businessDate) {
     errors.push({
       field: 'businessDate',
       code: 'INVALID_BUSINESS_DATE',
@@ -67,13 +69,13 @@ export function receivePO(
     });
   }
 
-  if (!isValidIsoDate(input.expiryDate)) {
+  if (!expiryDate) {
     errors.push({
       field: 'expiryDate',
       code: 'INVALID_EXPIRY_DATE',
-      message: 'Tanggal kedaluwarsa harus berformat YYYY-MM-DD yang valid.',
+      message: 'Tanggal kedaluwarsa harus berupa tanggal yang valid (DD/MM/YYYY atau YYYY-MM-DD).',
     });
-  } else if (isValidIsoDate(businessDate) && input.expiryDate < businessDate) {
+  } else if (businessDate && expiryDate < businessDate) {
     errors.push({
       field: 'expiryDate',
       code: 'EXPIRED_PO_BATCH',
@@ -81,9 +83,17 @@ export function receivePO(
     });
   }
 
+  if (!isPositiveInteger(input.qty)) {
+    errors.push({
+      field: 'qty',
+      code: 'INVALID_QTY',
+      message: 'Kuantitas harus berupa bilangan bulat lebih dari 0.',
+    });
+  }
+
   let baseQty = 0;
   let unitFactor = 1;
-  if (product) {
+  if (product && isPositiveInteger(input.qty)) {
     const conversion = convertToBaseQty(product, input.unitName, input.qty);
     if (!conversion.ok) {
       errors.push(conversion.error);
@@ -93,7 +103,7 @@ export function receivePO(
     }
   }
 
-  if (errors.length > 0 || !product || !supplier) {
+  if (errors.length > 0 || !product || !supplier || !businessDate || !expiryDate) {
     return { ok: false, errors };
   }
 
@@ -109,7 +119,7 @@ export function receivePO(
     id: batchId,
     productId: product.id,
     batchCode,
-    expiryDate: input.expiryDate,
+    expiryDate,
     receivedAt: timestamp,
     unitCost: input.unitCostBase,
     initialBaseQty: baseQty,
@@ -137,7 +147,7 @@ export function receivePO(
         baseQty,
         unitCostBase: input.unitCostBase,
         batchCode,
-        expiryDate: input.expiryDate,
+        expiryDate,
       },
     ],
     totalCost,

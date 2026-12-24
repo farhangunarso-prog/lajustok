@@ -222,9 +222,9 @@
     overflow-x: clip;
   }
 
-  @media (min-width: 40rem) {
+  @media (min-width: 64rem) {
     html {
-      scroll-padding-top: 5.25rem;
+      scroll-padding-top: 5.5rem;
     }
   }
 

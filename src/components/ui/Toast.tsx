@@ -116,11 +116,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = counter.current;
       const suffix = '\u200b'.repeat(id % 2);
       setToasts((current) => {
-        const dropped = current.slice(0, Math.max(0, current.length - 2));
+        const dropped = current.slice(0, Math.max(0, current.length - 1));
         for (const item of dropped) {
           clearTimer(item.id);
         }
-        return [...current.slice(-2), { id, kind, message }];
+        return [...current.slice(-1), { id, kind, message }];
       });
       if (kind === 'error') {
         setAssertiveText(`${message}${suffix}`);
@@ -217,7 +217,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         ref={popoverRef}
         popover="manual"
-        className="no-print pointer-events-none fixed left-1/2 right-auto top-3 bottom-auto z-60 m-0 flex w-[calc(100%-1.5rem)] max-w-sm -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 sm:left-auto sm:right-4 sm:top-4 sm:w-auto sm:max-w-87.5 sm:translate-x-0 sm:items-end"
+        className="no-print pointer-events-none fixed bottom-20 left-1/2 right-auto top-auto z-60 m-0 flex w-[calc(100%-1.5rem)] max-w-sm -translate-x-1/2 flex-col items-center gap-2 border-0 bg-transparent p-0 sm:bottom-5 sm:w-auto sm:max-w-md"
       >
         {toasts.map((toast) => (
           <ToastCard

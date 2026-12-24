@@ -24,6 +24,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat(LOCALE_ID, {
 });
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const DMY_DATE_REGEX = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 
 export function isValidIsoDate(value: string): boolean {
   if (!ISO_DATE_REGEX.test(value)) {
@@ -39,6 +40,24 @@ export function isValidIsoDate(value: string): boolean {
     parsed.getUTCMonth() === month - 1 &&
     parsed.getUTCDate() === day
   );
+}
+
+/**
+ * Menormalisasi tanggal `YYYY-MM-DD` atau format lokal `DD/MM/YYYY` ke `YYYY-MM-DD`.
+ * Mengembalikan `null` bila format tidak dikenali atau tanggal kalender tidak valid (mis. `31/02/2026`).
+ */
+export function normalizeToIsoDate(value: string): string | null {
+  const trimmed = value.trim();
+  if (ISO_DATE_REGEX.test(trimmed)) {
+    return isValidIsoDate(trimmed) ? trimmed : null;
+  }
+  const dmyMatch = DMY_DATE_REGEX.exec(trimmed);
+  if (dmyMatch) {
+    const [, day, month, year] = dmyMatch;
+    const isoCandidate = `${year}-${month}-${day}`;
+    return isValidIsoDate(isoCandidate) ? isoCandidate : null;
+  }
+  return null;
 }
 
 const jakartaIsoFormatter = new Intl.DateTimeFormat('en-CA', {
