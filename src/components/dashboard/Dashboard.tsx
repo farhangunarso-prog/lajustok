@@ -475,15 +475,31 @@ export function Dashboard() {
             />
           )}
 
-          <KpiCard
-            icon={Box}
-            label="Nilai Persediaan"
-            value={totalStockValue}
-            format={formatRupiah}
-            note={`Risiko ≤ 30 hr: ${formatRupiah(metrics.atRiskValue)}`}
-            theme="sky"
-            onClick={() => navigate('katalog', { catalogFilter: 'hampir-exp' })}
-          />
+          {permissions.canViewCogs ? (
+            <KpiCard
+              icon={Box}
+              label="Nilai Persediaan"
+              value={totalStockValue}
+              format={formatRupiah}
+              note={`Risiko ≤ 30 hr: ${formatRupiah(metrics.atRiskValue)}`}
+              theme="sky"
+              onClick={() => navigate('katalog', { catalogFilter: 'hampir-exp' })}
+            />
+          ) : (
+            <KpiCard
+              icon={CalendarClock}
+              label="Batch Perhatian (≤ 30 hr)"
+              value={metrics.expiringSoonBatchCount}
+              format={(n) => `${formatInteger(n)} batch`}
+              note={
+                metrics.expiredBatchCount > 0
+                  ? `${formatInteger(metrics.expiredBatchCount)} batch kedaluwarsa perlu dicek`
+                  : 'Tidak ada batch kedaluwarsa'
+              }
+              theme="sky"
+              onClick={() => navigate('katalog', { catalogFilter: 'hampir-exp' })}
+            />
+          )}
 
           <KpiCard
             icon={Package}
@@ -602,7 +618,11 @@ export function Dashboard() {
               <h2 className="text-base font-bold text-ink">Komposisi Persediaan</h2>
               <Badge tone="brand">{formatInteger(categoryComposition.length)} kat.</Badge>
             </div>
-            <InventoryDonutChart slices={categoryComposition} totalValue={totalStockValue} />
+            <InventoryDonutChart
+              slices={categoryComposition}
+              totalValue={totalStockValue}
+              showValues={permissions.canViewCogs}
+            />
           </SpotlightCard>
 
           {/* Aksi Cepat (2x2 Soft Tinted Grid proporsional + Top Kontributor) */}
@@ -948,8 +968,12 @@ export function Dashboard() {
                               <p className="text-sm font-semibold text-ink">{item.product.name}</p>
                               <p className="text-xs text-[#5B5B73]">
                                 {item.batch.batchCode} · exp {formatDateID(item.batch.expiryDate)} ·{' '}
-                                {formatDualUnit(item.batch.remainingBaseQty, item.product)} ·{' '}
-                                <strong className="text-ink">{formatRupiah(item.atRiskValue)}</strong>
+                                {formatDualUnit(item.batch.remainingBaseQty, item.product)}
+                                {permissions.canViewCogs ? (
+                                  <>
+                                    {' '}· <strong className="text-ink">{formatRupiah(item.atRiskValue)}</strong>
+                                  </>
+                                ) : null}
                               </p>
                             </div>
                             <Badge tone={item.tone}>{item.daysLeft} hari lagi</Badge>

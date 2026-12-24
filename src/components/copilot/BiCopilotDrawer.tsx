@@ -114,12 +114,16 @@ function getFollowUpPrompts(intent: BiIntent): readonly string[] {
   }
 }
 
-function loadHistory(): BiResponse[] {
+export function historyStorageKeyForRole(role: string): string {
+  return `${HISTORY_STORAGE_KEY}_${role}`;
+}
+
+export function loadHistoryForRole(role: string): BiResponse[] {
   if (typeof window === 'undefined') {
     return [];
   }
   try {
-    const raw = window.sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(historyStorageKeyForRole(role));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as BiResponse[]).slice(-MAX_HISTORY_ITEMS) : [];
@@ -128,17 +132,28 @@ function loadHistory(): BiResponse[] {
   }
 }
 
-function saveHistory(items: readonly BiResponse[]): void {
+export function saveHistoryForRole(role: string, items: readonly BiResponse[]): void {
   if (typeof window === 'undefined') {
     return;
   }
   try {
     window.sessionStorage.setItem(
-      HISTORY_STORAGE_KEY,
+      historyStorageKeyForRole(role),
       JSON.stringify(items.slice(-MAX_HISTORY_ITEMS)),
     );
   } catch {
     // Abaikan kegagalan sessionStorage non-kritis.
+  }
+}
+
+export function clearHistoryForRole(role: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(historyStorageKeyForRole(role));
+  } catch {
+    // ignore
   }
 }
 
@@ -189,7 +204,7 @@ interface BiCopilotDrawerProps {
 
 export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
   const { state } = useInventory();
-  const { permissions } = useRole();
+  const { role, permissions } = useRole();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -201,7 +216,8 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
   const [pendingQuery, setPendingQuery] = useState<string | null>(null);
   const [failedQuery, setFailedQuery] = useState<{ text: string; error: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [history, setHistory] = useState<BiResponse[]>(loadHistory);
+  const [history, setHistory] = useState<BiResponse[]>(() => loadHistoryForRole(role));
+  const historyRoleRef = useRef<string>(role);
   const inFlightRef = useRef(false);
 
   // Snapshot ringan untuk strip konteks real-time di bawah header (read-only, tanpa call API).
@@ -221,9 +237,20 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
     }
   }, [open]);
 
+  // Isolasi riwayat chat per role: saat peran berganti, langsung muat histori milik role aktif.
   useEffect(() => {
-    saveHistory(history);
-  }, [history]);
+    if (historyRoleRef.current !== role) {
+      historyRoleRef.current = role;
+      setHistory(loadHistoryForRole(role));
+      setPendingQuery(null);
+      setFailedQuery(null);
+    }
+  }, [role]);
+
+  useEffect(() => {
+    if (historyRoleRef.current !== role) return;
+    saveHistoryForRole(role, history);
+  }, [role, history]);
 
   useEffect(() => {
     if (open && (history.length > 0 || loading || pendingQuery || failedQuery)) {
@@ -288,11 +315,7 @@ export function BiCopilotDrawer({ open, onClose }: BiCopilotDrawerProps) {
     setHistory([]);
     setPendingQuery(null);
     setFailedQuery(null);
-    try {
-      window.sessionStorage.removeItem(HISTORY_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+    clearHistoryForRole(role);
   }
 
   const lastResponse = history.at(-1);

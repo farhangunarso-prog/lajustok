@@ -2214,6 +2214,33 @@ function buildLocalResponse(
  * 3. Jika gagal (missing config, 429, 500, timeout, network error, invalid JSON/schema,
  *    atau angka tidak terverifikasi), otomatis fallback ke Local Analytics (Rule-Based).
  */
+export function computePaymentMixForRange(
+  state: InventoryState,
+  startDate: string,
+  endDate: string,
+): readonly { method: string; count: number; pct: number; revenue: number }[] {
+  const txs = state.transactions.filter(
+    (t) => t.businessDate >= startDate && t.businessDate <= endDate,
+  );
+  if (txs.length === 0) return [];
+  const byMethod = new Map<string, { count: number; revenue: number }>();
+  for (const tx of txs) {
+    const prev = byMethod.get(tx.paymentMethod) ?? { count: 0, revenue: 0 };
+    byMethod.set(tx.paymentMethod, {
+      count: prev.count + 1,
+      revenue: prev.revenue + tx.totalRevenue,
+    });
+  }
+  return Array.from(byMethod.entries())
+    .map(([method, data]) => ({
+      method,
+      count: data.count,
+      pct: Number(((data.count / txs.length) * 100).toFixed(1)),
+      revenue: data.revenue,
+    }))
+    .sort((a, b) => b.count - a.count || a.method.localeCompare(b.method));
+}
+
 export async function queryBiCopilot(
   state: InventoryState,
   query: string,
@@ -2231,10 +2258,16 @@ export async function queryBiCopilot(
 
   const temporalOverride = detectTemporalOverride(query, state, periodDays);
   const basePromptCtx = buildStructuredPromptContext(snapshot, query, options);
+  const periodPaymentMix =
+    temporalOverride && options.canViewFinancials
+      ? computePaymentMixForRange(state, temporalOverride.summary.startDate, temporalOverride.summary.endDate)
+      : null;
+  const { paymentMix: _ignoredBasePaymentMix, ...basePromptCtxNoPaymentMix } = basePromptCtx;
   const promptCtx =
     temporalOverride && options.canViewFinancials
       ? {
-          ...basePromptCtx,
+          ...basePromptCtxNoPaymentMix,
+          ...(periodPaymentMix && periodPaymentMix.length > 0 ? { paymentMix: periodPaymentMix } : {}),
           requestedPeriod: {
             temporalIntent: temporalOverride.key,
             timezone: 'Asia/Jakarta',
@@ -2243,6 +2276,7 @@ export async function queryBiCopilot(
             endDate: temporalOverride.summary.endDate,
             revenue: temporalOverride.summary.totalRevenue,
             transactionCount: temporalOverride.summary.transactionCount,
+            ...(periodPaymentMix && periodPaymentMix.length > 0 ? { paymentMix: periodPaymentMix } : {}),
             ...(options.canViewCogs
               ? {
                   grossProfit: temporalOverride.summary.grossProfit,
@@ -2277,6 +2311,7 @@ export async function queryBiCopilot(
       ? [
           temporalOverride.summary.totalRevenue,
           temporalOverride.summary.transactionCount,
+          ...(periodPaymentMix ?? []).flatMap((pm) => [pm.count, pm.pct, pm.revenue]),
           temporalOverride.summary.transactionCount > 0
             ? Math.round(temporalOverride.summary.totalRevenue / temporalOverride.summary.transactionCount)
             : 0,
